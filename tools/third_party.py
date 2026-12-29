@@ -12,7 +12,9 @@ for p in sorted(meta["packages"], key=lambda p: p["name"]):
     if (p["name"], "v" + p["version"]) not in used: continue
     d = Path(p["manifest_path"]).parent
     files = sorted(f for f in d.iterdir() if f.is_file() and f.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "UNLICENSE")))
+    if not files:  # alloc-stdlib ships without one; this copy is from its repository
+        files = [root / f"tools/{p['name']}.LICENSE"]
     mit = [f for f in files if "MIT" in f.name.upper()] or files
     out.append(f"{'=' * 78}\n{p['name']} {p['version']}  ({p['license']})\n{p['repository'] or ''}\n\n" + "\n".join(f.read_text(errors="replace") for f in mit[:1]))
 (root / "web/THIRD_PARTY.txt").write_text("\n".join(out))
-print(len(out), "crates;", "without a licence file:", [o.split("\n")[1] for o in out if len(o) < 350])
+print(len(out), "crates")

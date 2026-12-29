@@ -2,6 +2,13 @@ const $ = (id) => document.getElementById(id);
 const FILMS = [['kodak_portra_400', 'Portra 400'], ['kodak_gold_200', 'Gold 200'], ['kodak_ektar_100', 'Ektar 100'], ['fujifilm_pro_400h', 'Pro 400H']];
 for (const [v, t] of FILMS) $('film').add(new Option(t, v));
 
+// If Safari kills the page (usually for memory) no error can be shown, so keep
+// a note of the current step and report it on the next visit.
+const NOTE = 'pocket-darkroom-run';
+let setup = '';
+const remember = (step) => { try { step ? localStorage.setItem(NOTE, `${step}\n${setup}`) : localStorage.removeItem(NOTE); } catch { /* private mode */ } };
+const recall = () => { try { return localStorage.getItem(NOTE); } catch { return null; } };
+
 let worker, report = '', url, running = false;
 function spawn() {
   worker?.terminate();
@@ -13,7 +20,9 @@ const busy = (on) => { running = on; $('synth').disabled = on; $('go').disabled 
 function fail(message, restart) {
   $('error').textContent = message;
   $('status').textContent = 'Stopped';
-  report = `ERROR ${message}\n${navigator.userAgent}`;
+  report = `ERROR ${message}\nLast step: ${lastStep}\n${setup}\n${navigator.userAgent}`;
+  $('copy').hidden = false;
+  remember(null);
   if (restart) spawn();
   busy(false);
 }
@@ -37,9 +46,9 @@ function draw(canvas, bmp, o) {
   bmp.close();
 }
 const mb = (n) => `${(n / 1e6).toFixed(0)} MB`;
-let info = {}, gpu = '';
+let info = {}, gpu = '', lastStep = '';
 const handlers = {
-  status: (d) => { $('status').textContent = d.text; },
+  status: (d) => { $('status').textContent = lastStep = d.text; remember(d.text); },
   info: (d) => { info = d.info; gpu = d.gpu; },
   error: (d) => fail(`${d.message}\n${d.stack}`, d.fatal),
   done(d) {
@@ -62,7 +71,9 @@ const handlers = {
     if (d.stats.tilesDecoded) mem.push(['Raw tiles decoded', String(d.stats.tilesDecoded)]);
     for (const n of [...(info.notes ?? []), d.note].filter(Boolean)) mem.push(['Note', n]);
     table($('mem'), mem);
-    report = [...times, ...mem].map((r) => r.join(': ')).join('\n') + `\n${navigator.userAgent}`;
+    report = [...times, ...mem].map((r) => r.join(': ')).join('\n') + `\n${setup}\n${navigator.userAgent}`;
+    $('copy').hidden = false;
+    remember(null);
     if (url) URL.revokeObjectURL(url);
     url = null;
     $('download').replaceChildren();
@@ -80,6 +91,13 @@ function start(extra) {
   $('status').textContent = 'Starting…';
   busy(true);
   const on = (id) => $(id).checked;
+  const f = extra.file;
+  setup = `Settings: ${$('film').value}, EV ${$('ev').value}, tile ${$('core').value}, ${['grain', 'halation', 'couplers', 'profile', 'save'].filter(on).join(' + ')}; `
+    + (f ? `file ${f.name.split('.').pop()} ${mb(f.size)}` : 'synthetic 48 MP');
+  $('copy').textContent = 'Copy report';
+  $('copy').hidden = true;
+  lastStep = 'Starting…';
+  remember(lastStep);
   worker.postMessage({ film: $('film').value, ev: Number($('ev').value), save: on('save'),
     options: { core: Number($('core').value), grain: on('grain'), halation: on('halation'), couplers: on('couplers'), profile: on('profile') }, ...extra });
 }
@@ -94,3 +112,8 @@ $('copy').onclick = async () => {
 window.lastReport = () => report;
 if (!window.isSecureContext) fail('This page must be opened over https:// (or localhost): WebGPU is switched off on plain http.');
 spawn();
+const cut = recall();
+if (cut && window.isSecureContext) {
+  [lastStep, setup] = cut.split('\n');
+  fail('The last run was cut off: the page closed or reloaded before it finished. If you did not do that, Safari probably ran out of memory.');
+}

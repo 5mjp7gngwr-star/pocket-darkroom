@@ -19,8 +19,11 @@ pixel's position in the photo, so it is identical whichever tile computes it.
 
 ## Open it on an iPhone
 
-Needs iOS 26 and the same Wi-Fi as the computer. The built page is in the
-repository, so no toolchain is needed:
+Needs iOS 26. The built page is in the repository, so no toolchain is needed.
+GitHub Pages can serve it from the repository root; the address is
+`https://<user>.github.io/pocket-darkroom/web/`.
+
+To serve it from a computer on the same Wi-Fi instead:
 
     python3 tools/serve_https.py
 
@@ -52,4 +55,4 @@ HTTPS is required because Safari turns WebGPU off on plain http.
 GPLv3 (`LICENSE`). Built on [spektrafilm](https://github.com/andreavolpato/spektrafilm)
 by Andrea Volpato (GPLv3; profiles CC BY-SA 4.0) and
 [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs) by turbasvin
-(GPLv3). Details in `web/NOTICE.md`.
+(GPLv3). Details in `web/NOTICE.txt`.
