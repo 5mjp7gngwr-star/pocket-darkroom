@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pocket Darkroom: engine test</title>
+<style>
+:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 22%, transparent); }
+* { box-sizing: border-box; }
+body { font: 16px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 46rem;
+  padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
+h1 { font-size: 1.35rem; margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+p { margin: 0 0 12px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+label > select { margin-left: auto; font: inherit; min-height: 36px; max-width: 60%; }
+input[type=file] { font: inherit; width: 100%; padding: 8px 0; }
+input[type=checkbox] { width: 22px; height: 22px; }
+button { font: inherit; font-weight: 600; min-height: 48px; width: 100%; border: 0; border-radius: 8px;
+  background: #0a5fd0; color: #fff; margin: 0 0 8px; }
+button.alt { background: none; color: inherit; border: 1px solid var(--line); }
+button:disabled { opacity: .45; }
+canvas { display: block; max-width: 100%; height: auto; background: #8883; }
+.scroll { overflow: auto; -webkit-overflow-scrolling: touch; } .scroll canvas { max-width: none; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; } td:last-child { text-align: right; }
+#status { min-height: 1.5em; font-weight: 600; } #error { color: #c4281c; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) { #error { color: #ff8a80; } }
+small, footer { opacity: .8; font-size: .85rem; } a { color: inherit; }
+</style>
+</head>
+<body>
+<h1>Pocket Darkroom: engine test</h1>
+<p>Runs the spektrafilm engine on this device. Nothing is uploaded.</p>
+<fieldset>
+  <label for="file">DNG from Files (not from Photos)</label>
+  <!-- A generic type keeps iOS from offering the photo library, which converts to JPEG. -->
+  <input type="file" id="file" accept="application/octet-stream,.dng">
+</fieldset>
+<fieldset>
+  <label>Film <select id="film"></select></label>
+  <label>Exposure <select id="ev"><option>-2</option><option>-1</option><option selected>0</option><option>1</option><option>2</option></select></label>
+  <label>Tile size <select id="core"><option>512</option><option selected>1024</option><option>1536</option></select></label>
+  <label><input type="checkbox" id="grain" checked> Grain</label>
+  <label><input type="checkbox" id="halation" checked> Scatter and halation</label>
+  <label><input type="checkbox" id="couplers" checked> Couplers</label>
+  <label><input type="checkbox" id="profile" checked> Time each stage (slightly slower overall)</label>
+  <label><input type="checkbox" id="save"> Also make a full-size TIFF</label>
+</fieldset>
+<button id="go" disabled>Develop DNG</button>
+<button id="synth" class="alt">Run 48 MP speed test without a file</button>
+<div id="status" role="status"></div>
+<div id="error" role="alert"></div>
+<div id="results" hidden>
+  <h2>Result</h2>
+  <canvas id="view"></canvas>
+  <p id="download"></p>
+  <h2>Actual pixels where four tiles meet</h2>
+  <div class="scroll"><canvas id="zoom"></canvas></div>
+  <h2>Time</h2><table id="times"></table>
+  <h2>Memory and file</h2><table id="mem"></table>
+  <button id="copy" class="alt" style="margin-top:12px">Copy report</button>
+</div>
+<footer>
+  <p>Film simulation: <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> by Andrea Volpato (GPLv3; profile data CC BY-SA 4.0).
+  Rust port: <a href="https://github.com/turbasvin/spektrafilm-rs">spektrafilm-rs</a> by turbasvin (GPLv3). This page is GPLv3; see NOTICE.md.</p>
+</footer>
+<script type="module" src="./page.js"></script>
+</body>
+</html>

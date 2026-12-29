@@ -1,0 +1,31 @@
+// From spektrafilm-rs (GPL-3.0, github.com/turbasvin/spektrafilm-rs), modified
+// for Pocket Darkroom: workgroup size 256 (the WebGPU default limit).
+// Floor written as in the Python reference (fmax(raw, 0) + 1e-10).
+//
+// In-place log10 transform: data[i] = log10(max(data[i], 0) + 1e-10)
+// Used between the Hanatos2025 (raw) and density-curve interp stages.
+//
+// `n` is the total number of pixels (not elements). Each thread processes
+// the 3 channels of one pixel — keeps workgroup count under the 65535 limit
+// for large images.
+
+struct Params {
+    n_pixels: u32,
+    _pad: vec3<u32>,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<storage, read_write> data: array<f32>;
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let idx = gid.x;
+    if idx >= params.n_pixels {
+        return;
+    }
+    let base = idx * 3u;
+    let log10_inv = 1.0 / log(10.0);
+    data[base] = log(max(data[base], 0.0) + 1e-10) * log10_inv;
+    data[base + 1u] = log(max(data[base + 1u], 0.0) + 1e-10) * log10_inv;
+    data[base + 2u] = log(max(data[base + 2u], 0.0) + 1e-10) * log10_inv;
+}

@@ -1,0 +1,332 @@
+//! Browser entry points for Pocket Darkroom.
+//!
+//! The spektrafilm-rs crates do what they do natively: load profiles, run the
+//! spectral calibration and derive every table the GPU chain needs. Instead of
+//! a wgpu backend, `Capture` records those tables and hands them to JavaScript,
+//! which drives the WGSL shaders through the browser's own WebGPU.
+use std::path::Path;
+use std::sync::Mutex;
+
+use pd_dng::{Dng, Source};
+use serde_json::{Map, Value, json};
+use spektrafilm_core::{params::RuntimeParams, pipeline::Pipeline, profile, stages::filming};
+use spektrafilm_gpu::{ComputeBackend, FilmChainParams, FrontPass};
+use spektrafilm_math::{datafs, image::ImageBuf, spectral};
+use wasm_bindgen::prelude::*;
+
+const DATA: &str = "/data";
+const INPUT_SPACE: &str = "ProPhoto RGB";
+
+#[wasm_bindgen(start)]
+pub fn start() {
+    console_error_panic_hook::set_once();
+}
+
+fn js_err(e: impl ToString) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+/// Register a data file (profiles/*.json, filters/*.json, luts/...).
+#[wasm_bindgen]
+pub fn put_file(path: &str, bytes: Vec<u8>) {
+    datafs::put(Path::new(DATA).join(path), bytes);
+}
+
+/// Current WASM linear memory. It only ever grows, so this is also its peak.
+#[wasm_bindgen]
+pub fn wasm_bytes() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    return core::arch::wasm32::memory_size(0) as f64 * 65536.0;
+    #[cfg(not(target_arch = "wasm32"))]
+    0.0
+}
+
+/// Collects named f32 tables into one blob plus a JSON description.
+#[derive(Default)]
+struct Bag {
+    data: Vec<f32>,
+    index: Map<String, Value>,
+    meta: Map<String, Value>,
+}
+impl Bag {
+    fn table(&mut self, name: &str, it: impl IntoIterator<Item = f64>) {
+        let off = self.data.len();
+        self.data.extend(it.into_iter().map(|v| v as f32));
+        self.index.insert(name.into(), json!([off, self.data.len() - off]));
+    }
+    fn set(&mut self, name: &str, v: Value) {
+        self.meta.insert(name.into(), v);
+    }
+    /// Dye spectra: a wavelength with no data must contribute no light, which
+    /// is what the NaN handling in the reference does. Fast-math shaders
+    /// cannot test for NaN, so encode it as an opaque base density.
+    fn dyes(&mut self, name: &str, cd: &[[f64; 3]], base: &[f64]) {
+        let bad = |i: usize| base[i].is_nan() || cd[i].iter().any(|v| v.is_nan());
+        self.table(name, (0..cd.len()).flat_map(|i| {
+            let b = if bad(i) { 1000.0 } else { base[i] };
+            let c = cd[i].map(|v| if v.is_nan() { 0.0 } else { v });
+            [c[0], c[1], c[2], b]
+        }));
+    }
+}
+
+struct Capture(Mutex<Bag>);
+
+fn curves(c: &[[f64; 3]]) -> impl Iterator<Item = f64> + '_ {
+    c.iter().flatten().map(|&v| if v.is_nan() { 0.0 } else { v })
+}
+
+impl ComputeBackend for Capture {
+    fn name(&self) -> &str {
+        "capture"
+    }
+    fn resident_chain_applies_post_scan(&self) -> bool {
+        true
+    }
+    fn try_run_film_chain(&self, p: &FilmChainParams<'_>) -> Option<ImageBuf> {
+        let mut b = self.0.lock().unwrap();
+        let FrontPass::Hanatos2025 { tc_lut, rgb_to_adapted_xyz } = &p.front else { return None };
+        b.table("tc_lut", tc_lut.data.iter().map(|&v| v as f64));
+        b.set("tcSize", json!(tc_lut.size));
+        b.set("rgbToXyz", json!(rgb_to_adapted_xyz));
+
+        b.table("film_le", p.film_log_exposure.iter().copied());
+        b.table("film_curves", curves(p.film_density_curves_normalized));
+        b.set("filmGamma", json!(p.film_gamma));
+        b.dyes("film_dyes", p.film_channel_density, p.film_base_density);
+        // Printing light and paper sensitivity only ever appear as a product.
+        b.table("print_light", p.print_illuminant.iter().zip(p.print_sensitivity).flat_map(|(l, s)| {
+            [l * s[0], l * s[1], l * s[2], 0.0]
+        }));
+        b.set("printNorm", json!(p.print_normalization_factor));
+        b.set("preflash", json!(p.preflash));
+        b.table("print_le", p.print_log_exposure.iter().copied());
+        b.table("print_curves", curves(p.print_density_curves));
+        b.set("printGamma", json!(p.print_gamma));
+        b.dyes("print_dyes", p.print_channel_density, p.print_base_density);
+        b.table("view_light", (0..p.print_channel_density.len()).flat_map(|i| {
+            let l = p.viewing_illuminant[i] / p.scan_normalization;
+            [l * spectral::CMF_X[i] as f64, l * spectral::CMF_Y[i] as f64, l * spectral::CMF_Z[i] as f64, 0.0]
+        }));
+        b.set("xyzToRgb", json!(p.scan_xyz_to_rgb));
+        b.set("bwRemap", json!(p.bw_xyz_remap));
+
+        let d = p.dir_couplers.as_ref()?;
+        b.table("film_curves_0", curves(d.density_curves_0));
+        b.set("dir", json!({
+            "matrix": d.couplers_matrix_scaled, "densityMax": d.density_max, "positive": d.is_positive,
+        }));
+        let g = p.gamut.as_ref()?;
+        b.table("cmax", g.cmax.iter().copied());
+        b.set("gamut", json!({
+            "mode": g.mode, "knee": g.knee, "lightness": g.lightness, "lWhite": g.l_white,
+            "lMin": g.l_min, "lMax": g.l_max, "nL": g.n_l, "nH": g.n_h,
+        }));
+        b.set("glare", p.glare.as_ref().map_or(Value::Null, |g| json!({
+            "mu": g.mu, "sigma": g.sigma, "blurPx": g.blur_px, "seed": g.base_seed, "offset": g.rgb_offset,
+        })));
+        b.set("unsharp", p.unsharp.as_ref().map_or(Value::Null, |u| json!([u.sigma_px, u.amount])));
+        Some(ImageBuf { width: 0, height: 0, data: vec![] })
+    }
+
+    // Per-stage methods: never reached, the resident chain above is captured.
+    fn colorspace_convert(&self, _: &ImageBuf, _: &[[f32; 3]; 3]) -> ImageBuf {
+        unreachable!()
+    }
+    fn cctf_encode_srgb(&self, _: &ImageBuf) -> ImageBuf {
+        unreachable!()
+    }
+    fn cctf_decode_srgb(&self, _: &ImageBuf) -> ImageBuf {
+        unreachable!()
+    }
+    fn gaussian_blur(&self, _: &ImageBuf, _: f32) -> ImageBuf {
+        unreachable!()
+    }
+    fn table_lookup(&self, _: &ImageBuf, _: &[f32], _: &[[f32; 3]]) -> ImageBuf {
+        unreachable!()
+    }
+    fn lut3d_interp(&self, _: &ImageBuf, _: &spektrafilm_gpu::Lut3D) -> ImageBuf {
+        unreachable!()
+    }
+}
+
+/// (first-bounce sigma in um, strength per channel) by film use and
+/// antihalation layer. Same table as `_HALATION_PRESETS` in spektrafilm 0.3.4,
+/// which spektrafilm-rs does not apply.
+fn halation_preset(usage: &str, ah: &str) -> Option<(f64, [f64; 3])> {
+    let sigma = match usage {
+        "still" => 65.0,
+        "cine" => 50.0,
+        _ => return None,
+    };
+    Some((sigma, match ah {
+        "strong" => [0.015, 0.005, 0.0],
+        "weak" => [0.08, 0.02, 0.0],
+        "no" => [0.30, 0.10, 0.015],
+        _ => return None,
+    }))
+}
+
+#[wasm_bindgen]
+pub struct Calibration {
+    json: String,
+    data: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl Calibration {
+    /// JSON: `{tables: {name: [offset, length]}, ...scalars}`.
+    #[wasm_bindgen(getter)]
+    pub fn json(&self) -> String {
+        self.json.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn tables(&self) -> Vec<f32> {
+        self.data.clone()
+    }
+}
+
+/// Calibrate a film/paper pair. Spatial parameters are returned in micrometres
+/// so one calibration serves every image size.
+#[wasm_bindgen]
+pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibration, JsError> {
+    let dir = Path::new(DATA);
+    let film = profile::load_profile_by_name(dir, film).map_err(js_err)?;
+    let print = profile::load_profile_by_name(dir, print).map_err(js_err)?;
+    if film.is_bw() {
+        return Err(js_err("only colour film is wired up in this proof"));
+    }
+    let mut params = RuntimeParams::default();
+    params.io.input_color_space = INPUT_SPACE.into();
+    params.camera.auto_exposure = false; // measured separately, see `autoexposure_ev`
+    params.camera.exposure_compensation_ev = exposure_ev;
+    let mut pipe = Pipeline::new_with_spectral(film, print, params, dir).map_err(js_err)?;
+    let info = &pipe.film.info;
+    if let Some((sigma, strength)) = halation_preset(&info.usage, &info.antihalation) {
+        let h = &mut pipe.params.film_render.halation;
+        h.halation_first_sigma_um = [sigma; 3];
+        h.halation_strength = strength;
+    }
+
+    let cap = Capture(Default::default());
+    let dims = ImageBuf { width: 1000, height: 1000, data: vec![] };
+    pipe.process_resident_borrowed(&dims, &cap).ok_or_else(|| js_err("calibration produced no parameters"))?;
+    let mut b = cap.0.into_inner().unwrap();
+
+    // Halation, coupler diffusion and grain per channel and per sublayer. The
+    // capture struct only has the averaged / single-layer forms.
+    let r = &pipe.params.film_render;
+    b.set("halation", json!({
+        "active": r.halation.active, "scatterAmount": r.halation.scatter_amount,
+        "coreUm": r.halation.scatter_core_um.map(|v| v * r.halation.scatter_spatial_scale),
+        "tailUm": r.halation.scatter_tail_um.map(|v| v * r.halation.scatter_spatial_scale),
+        "tailWeight": r.halation.scatter_tail_weight,
+        "strength": r.halation.halation_strength.map(|v| v * r.halation.halation_amount),
+        "sigmaUm": r.halation.halation_first_sigma_um.map(|v| v * r.halation.halation_spatial_scale),
+        "bounces": r.halation.halation_n_bounces, "decay": r.halation.halation_bounce_decay,
+        "renormalize": r.halation.halation_renormalize,
+    }));
+    b.set("dirDiffusion", json!({
+        "sizeUm": r.dir_couplers.diffusion_size_um, "tailUm": r.dir_couplers.diffusion_tail_um,
+        "tailWeight": r.dir_couplers.diffusion_tail_weight,
+    }));
+    let layers = &pipe.film.data.density_curves_layers;
+    let clean = |v: f64| if v.is_nan() { 0.0 } else { v };
+    let mut dmax = [[0f64; 3]; 3]; // [sublayer][channel]
+    for row in layers {
+        for (l, chans) in row.iter().enumerate() {
+            for (c, &v) in chans.iter().enumerate() {
+                dmax[l][c] = dmax[l][c].max(clean(v));
+            }
+        }
+    }
+    // The sublayer split is looked up by density, so positive films (falling
+    // curves) use negated densities as an ascending axis, as the reference does.
+    let sign = if pipe.film.is_positive() { -1.0 } else { 1.0 };
+    let axis: Vec<f64> = b.index["film_curves"].as_array().map(|a| {
+        let (o, n) = (a[0].as_u64().unwrap() as usize, a[1].as_u64().unwrap() as usize);
+        b.data[o..o + n].iter().map(|&v| v as f64 * sign).collect()
+    }).unwrap();
+    b.table("layer_axis", axis);
+    b.table("layer_curves", (0..3).flat_map(|l| layers.iter().flat_map(move |r| r[l].clone())).map(clean));
+    let g = &r.grain;
+    let mut sub = vec![];
+    for l in 0..3 {
+        let mut v = json!({"densityMin": [0,0,0], "densityMax": [0,0,0], "particlesPerUm2": [0,0,0]});
+        for c in 0..3 {
+            let total: f64 = (0..3).map(|k| dmax[k][c]).sum();
+            let frac = dmax[l][c] / total;
+            let dmin = frac * g.density_min[c];
+            let area = g.agx_particle_area_um2 * g.agx_particle_scale[c] * g.agx_particle_scale_layers[l];
+            v["densityMin"][c] = json!(dmin);
+            v["densityMax"][c] = json!(dmax[l][c] + dmin);
+            v["particlesPerUm2"][c] = json!(frac / area);
+        }
+        sub.push(v);
+    }
+    b.set("grain", json!({
+        "active": g.active, "sublayers": sub, "sign": sign, "uniformity": g.uniformity, "blurPx": g.blur,
+        "dyeCloudUm": g.blur_dye_clouds_um, "microBlurUm": g.micro_structure[0], "microSigmaNm": g.micro_structure[1],
+    }));
+    b.set("filmFormatMm", json!(pipe.params.camera.film_format_mm));
+    b.set("stocks", json!([pipe.film.info.name, pipe.print.info.name]));
+    let index = std::mem::take(&mut b.index);
+    b.set("tables", Value::Object(index));
+    Ok(Calibration { json: Value::Object(b.meta).to_string(), data: b.data })
+}
+
+/// The reference's centre-weighted meter, on an image of at most 256 px
+/// (or a larger one, which is sampled the same way).
+#[wasm_bindgen]
+pub fn autoexposure_ev(width: u32, height: u32, rgb: &[f32]) -> f32 {
+    let img = ImageBuf::from_data(width, height, rgb.iter().map(|&v| spektrafilm_math::precision::from_f32(v)).collect());
+    filming::measure_autoexposure_ev(&img, &filming::input_colorspace_to_xyz(INPUT_SPACE), "center_weighted")
+}
+
+/// Random access into a browser `File` through `read(offset, length)`.
+struct JsSource {
+    read: js_sys::Function,
+    len: f64,
+}
+impl Source for JsSource {
+    fn len(&self) -> u64 {
+        self.len as u64
+    }
+    fn read(&self, off: u64, len: usize) -> Result<Vec<u8>, String> {
+        if off + len as u64 > self.len as u64 {
+            return Err("DNG points past the end of the file (truncated?)".into());
+        }
+        let r = self
+            .read
+            .call2(&JsValue::NULL, &(off as f64).into(), &(len as f64).into())
+            .map_err(|e| format!("file read failed: {e:?}"))?;
+        Ok(js_sys::Uint8Array::new(&r).to_vec())
+    }
+}
+
+#[wasm_bindgen]
+pub struct DngFile(Dng<JsSource>);
+
+#[wasm_bindgen]
+impl DngFile {
+    #[wasm_bindgen(constructor)]
+    pub fn new(read: js_sys::Function, len: f64) -> Result<DngFile, JsError> {
+        Ok(DngFile(Dng::open(JsSource { read, len }).map_err(js_err)?))
+    }
+    #[wasm_bindgen(getter)]
+    pub fn info(&self) -> String {
+        self.0.info().to_string()
+    }
+    /// Linear ProPhoto RGB, interleaved.
+    pub fn region(&mut self, x: usize, y: usize, w: usize, h: usize) -> Result<Vec<f32>, JsError> {
+        self.0.region(x, y, w, h).map_err(js_err)
+    }
+    pub fn autoexposure_ev(&mut self) -> Result<f32, JsError> {
+        let (w, h, v) = self.0.meter_grid(256).map_err(js_err)?;
+        Ok(autoexposure_ev(w as u32, h as u32, &v))
+    }
+    #[wasm_bindgen(getter)]
+    pub fn stats(&self) -> String {
+        json!({"tilesDecoded": self.0.tiles_decoded, "cachePeak": self.0.cache_peak}).to_string()
+    }
+}
