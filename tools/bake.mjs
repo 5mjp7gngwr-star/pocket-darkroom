@@ -1,0 +1,73 @@
+// Run the engine's calibration ahead of time for every film and paper, so the
+// phone only downloads the result: node tools/bake.mjs   (after tools/build.sh)
+//
+// The numbers are the ones `calibrate()` gives in the browser, bit for bit;
+// tests/tables.test.mjs checks that.
+import fs from 'node:fs';
+const web = new URL('../web/', import.meta.url);
+const read = (p) => fs.readFileSync(new URL(p, web));
+const wasm = await import(new URL('pkg/pd_engine.js', web));
+await wasm.default({ module_or_path: read('pkg/pd_engine_bg.wasm') });
+
+// In the order the app shows them.
+const FILMS = ['kodak_portra_400', 'kodak_portra_160', 'kodak_portra_800', 'kodak_portra_800_push1', 'kodak_portra_800_push2',
+  'kodak_gold_200', 'kodak_ultramax_400', 'kodak_ektar_100', 'fujifilm_pro_400h', 'fujifilm_c200', 'fujifilm_xtra_400',
+  'kodak_vision3_50d', 'kodak_vision3_250d', 'kodak_vision3_200t', 'kodak_vision3_500t', 'kodak_verita_200d'];
+const PAPERS = ['kodak_portra_endura', 'kodak_supra_endura', 'kodak_ultra_endura', 'kodak_endura_premier', 'kodak_ektacolor_edge',
+  'fujifilm_crystal_archive_typeii', 'kodak_2383', 'kodak_2393'];
+// What each calibration result depends on; anything unexpected stops the bake.
+const FILM = ['tc_lut', 'film_curves', 'film_curves_0', 'film_dyes', 'layer_axis', 'layer_curves'], FILM_META = ['dir', 'grain', 'halation', 'rgbToXyz'];
+const PAPER = ['print_curves', 'print_dyes', 'view_light'], PAPER_META = ['xyzToRgb', 'glare'];
+const PAIR = ['print_light'], PAIR_META = ['printNorm', 'stocks'];
+
+for (const f of ['filters/neutral_print_filters.json', 'luts/spectral_upsampling/irradiance_xy_tc.npy']) wasm.put_file(f, read(`data/${f}`));
+const info = {};
+for (const n of [...FILMS, ...PAPERS]) {
+  const b = read(`data/profiles/${n}.json`);
+  info[n] = JSON.parse(b).info;
+  wasm.put_file(`profiles/${n}.json`, b);
+}
+class Pack {
+  parts = []; at = 0; index = {};
+  add(name, a) {
+    const old = this.index[name];
+    if (old) {
+      const b = this.parts[old[2]];
+      if (!Buffer.from(a.buffer).equals(Buffer.from(b.buffer))) throw new Error(`${name} varies unexpectedly`);
+      return;
+    }
+    this.index[name] = [this.at, a.length, this.parts.push(a) - 1];
+    this.at += a.length;
+  }
+  save(p) { fs.writeFileSync(new URL(p, web), Buffer.concat(this.parts.map((a) => Buffer.from(a.buffer)))); }
+  json() { return Object.fromEntries(Object.entries(this.index).map(([k, v]) => [k, v.slice(0, 2)])); }
+}
+const same = (o, k, v) => {
+  if (k in o && JSON.stringify(o[k]) !== JSON.stringify(v)) throw new Error(`${k} varies unexpectedly`);
+  o[k] = v;
+};
+const shared = new Pack(), out = { license: 'Derived from the spektrafilm profiles by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, licensed CC BY-SA 4.0. Modified: see CHANGELOG.txt.', common: {}, films: {}, papers: {}, pairs: {} };
+fs.mkdirSync(new URL('data/film/', web), { recursive: true });
+for (const f of FILMS) {
+  const pack = new Pack(), F = out.films[f] = { name: info[f].name, cine: info[f].use === 'cine', paper: info[f].target_print, meta: {} };
+  out.pairs[f] = {};
+  for (const p of PAPERS) {
+    const P = out.papers[p] ??= { name: info[p].name, film: info[p].support === 'film', meta: {} };
+    const c = wasm.calibrate(f, p, 0), cal = JSON.parse(c.json), t = c.tables;
+    c.free();
+    const pair = out.pairs[f][p] = {};
+    for (const [n, [o, l]] of Object.entries(cal.tables)) {
+      const a = t.slice(o, o + l);
+      if (FILM.includes(n)) pack.add(n, a);
+      else shared.add(PAPER.includes(n) ? `${p}/${n}` : PAIR.includes(n) ? `${f}/${p}/${n}` : n, a);
+    }
+    delete cal.tables;
+    for (const [k, v] of Object.entries(cal)) same(FILM_META.includes(k) ? F.meta : PAPER_META.includes(k) ? P.meta : PAIR_META.includes(k) ? pair : out.common, k, v);
+  }
+  pack.save(`data/film/${f}.bin`);
+  F.tables = pack.json();
+}
+shared.save('data/tables.bin');
+out.tables = shared.json();
+fs.writeFileSync(new URL('data/tables.json', web), JSON.stringify(out));
+console.log(`${FILMS.length} films, ${PAPERS.length} papers, shared ${(shared.at * 4 / 1024).toFixed(0)} KB`);

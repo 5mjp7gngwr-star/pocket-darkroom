@@ -1,0 +1,14 @@
+Changes to the spektrafilm data in this folder
+
+Source: spektrafilm by Andrea Volpato
+        https://github.com/andreavolpato/spektrafilm (version 0.3.4)
+        Licensed CC BY-SA 4.0, see SPEKTRAFILM_LICENSE.txt
+
+profiles/*.json                  Unmodified copies.
+film/*.bin, tables.bin,          Derived from the profiles by the Pocket Darkroom
+tables.json                      project, December 2026: tools/bake.mjs runs the
+                                 spektrafilm-rs calibration (film sensitivity
+                                 folded into the spectral table, coupler and
+                                 grain layer curves, neutral enlarger filters)
+                                 and stores the resulting numbers. Licensed
+                                 CC BY-SA 4.0 like the originals.

@@ -782,6 +782,8 @@ impl Pipeline {
             "D50" => &spektrafilm_math::spectral::ILLUMINANT_D50[..],
             "D55" => &spektrafilm_math::spectral::ILLUMINANT_D55[..],
             "D65" => &spektrafilm_math::spectral::ILLUMINANT_D65[..],
+            "T" => &spektrafilm_math::light_sources::ILLUMINANT_T[..],
+            "K75P" => &spektrafilm_math::light_sources::ILLUMINANT_K75P[..],
             _ => &spektrafilm_math::spectral::ILLUMINANT_D50[..],
         };
         let viewing_illu: Vec<f64> = viewing_illu_f32.iter().map(|&v| v as f64).collect();
@@ -1190,6 +1192,8 @@ fn select_illuminant(name: &str) -> &'static [f32] {
         "D50" => &spectral::ILLUMINANT_D50,
         "D55" => &spectral::ILLUMINANT_D55,
         "D65" => &spectral::ILLUMINANT_D65,
+        "T" => &spektrafilm_math::light_sources::ILLUMINANT_T,
+        "K75P" => &spektrafilm_math::light_sources::ILLUMINANT_K75P,
         _ => &spectral::ILLUMINANT_D55,
     }
 }
@@ -1200,6 +1204,8 @@ fn select_illuminant_f64(name: &str) -> &'static [f64] {
         "D50" => &spectral::ILLUMINANT_D50_F64,
         "D55" => &spectral::ILLUMINANT_D55_F64,
         "D65" => &spectral::ILLUMINANT_D65_F64,
+        "T" => &spektrafilm_math::light_sources::ILLUMINANT_T_F64,
+        "K75P" => &spektrafilm_math::light_sources::ILLUMINANT_K75P_F64,
         _ => &spectral::ILLUMINANT_D55_F64,
     }
 }

@@ -1,0 +1,42 @@
+// Keeps the app on the device. Every file is stored under the hash of its
+// contents and checked on arrival, so two versions can never be mixed.
+// The list is written by tools/precache.py; `rest` follows in the background.
+/*FILES*/const FILES = {"app": {"app-worker.js": "12713ca7e1af73f6", "app.css": "b2397a7bccbc194f", "app.js": "c7102d5a3686237f", "data/film/kodak_portra_400.bin": "f7ccb583e4d87927", "data/tables.bin": "8f2ed5b1559c8357", "data/tables.json": "b5a66d0c61c03a94", "engine.js": "29dfc9f24610197d", "icons/180.png": "1c071b8c183fe9e8", "icons/192.png": "f1a54eace56b721f", "icons/512.png": "334ec48ef9bac80d", "index.html": "97be6773238f5568", "lab.js": "07d07635b1602ace", "manifest.webmanifest": "cd01fc4a366985e4", "output.js": "8e845e1b2172da5e", "pkg/pd_engine.js": "0ed3344ce24441ff", "pkg/pd_engine_bg.wasm": "990373c90e4beb10", "shaders/accumulate.wgsl": "ba81c5d716b7e48f", "shaders/blur.wgsl": "1bb000d0c8527e97", "shaders/crop.wgsl": "a054a6b4484ed102", "shaders/density.wgsl": "43c49b8eae0d4c0d", "shaders/dir_matmul.wgsl": "a2ba1d7999e2c047", "shaders/downsample.wgsl": "464a205e89df0b5d", "shaders/finish.wgsl": "b5dd7eabd30a4cfe", "shaders/front.wgsl": "55a67dbbbe24065f", "shaders/gamut.wgsl": "30723d5f3f2c9bc5", "shaders/glare_apply.wgsl": "9283c0c1bf66b794", "shaders/glare_gen.wgsl": "1fcbb8033e918804", "shaders/grain.wgsl": "92a39b7e4e1f5e9b", "shaders/log10.wgsl": "43c843cfe77959cb", "shaders/print_spectral.wgsl": "07098e800ef44a4f", "shaders/rng.wgsl": "5298858f4a001942", "shaders/scan_spectral.wgsl": "fb1ee35f91b871e4", "shaders/upsample_add.wgsl": "603bc86175be67b4", "tables.js": "1ac1cff23920928e"}, "rest": {"LICENSE": "3972dc9744f6499f", "NOTICE.txt": "6d454deac51b4b82", "THIRD_PARTY.txt": "5a0fcf7b0d2efde3", "data/CHANGELOG.txt": "a0142e8d4626a6be", "data/SPEKTRAFILM_LICENSE.txt": "76d629501783ae52", "data/film/fujifilm_c200.bin": "67aa054368754d31", "data/film/fujifilm_pro_400h.bin": "0774de906be02087", "data/film/fujifilm_xtra_400.bin": "477c3a6e9f282bb9", "data/film/kodak_ektar_100.bin": "0305f55043351c71", "data/film/kodak_gold_200.bin": "466d7b9c9c85e317", "data/film/kodak_portra_160.bin": "e5e7dfcb49997210", "data/film/kodak_portra_800.bin": "c54e7398cfe12afe", "data/film/kodak_portra_800_push1.bin": "197ab85037451c3d", "data/film/kodak_portra_800_push2.bin": "586504763ee05914", "data/film/kodak_ultramax_400.bin": "982c3bdabc729960", "data/film/kodak_verita_200d.bin": "bea3e3418c4d5ff2", "data/film/kodak_vision3_200t.bin": "e223c550e212840e", "data/film/kodak_vision3_250d.bin": "a8c54a177d223014", "data/film/kodak_vision3_500t.bin": "5f5adc8e291f0b90", "data/film/kodak_vision3_50d.bin": "0e7cad8978ffed44", "test-page.js": "a286ef428f8c16b8", "test-worker.js": "4441584279064df1", "test.html": "398c861bb0ba8a69"}};/*END*/
+const STORE = 'pocket-darkroom', root = new URL('./', self.location).href;
+const all = { ...FILES.app, ...FILES.rest };
+const key = (path) => `${root}${path}?sha256=${all[path]}`;
+
+async function store(paths) {
+  const cache = await caches.open(STORE);
+  for (const p of paths) {
+    if (await cache.match(key(p))) continue;
+    const r = await fetch(root + p, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`${p}: ${r.status}`);
+    const body = await r.arrayBuffer();
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (!hash.startsWith(all[p])) throw new Error(`${p} is still being updated`);
+    await cache.put(key(p), new Response(body, { headers: { 'Content-Type': r.headers.get('Content-Type') ?? 'application/octet-stream' } }));
+  }
+}
+let filling = null;
+const fill = () => (filling ??= store(Object.keys(all)).finally(() => { filling = null; }));
+
+self.addEventListener('install', (e) => e.waitUntil(store(Object.keys(FILES.app))));
+self.addEventListener('activate', (e) => e.waitUntil((async () => {
+  const cache = await caches.open(STORE), keep = new Set(Object.keys(all).map(key));
+  for (const r of await cache.keys()) if (!keep.has(r.url)) await cache.delete(r);
+  await self.clients.claim();
+})()));
+self.addEventListener('message', (e) => {
+  if (e.data === 'activate') self.skipWaiting();
+  if (e.data === 'store the rest') {
+    e.waitUntil(fill().then(() => e.source.postMessage({ offline: true }), (x) => e.source.postMessage({ offline: x.message })));
+  }
+});
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || !u.href.startsWith(root)) return;
+  const path = decodeURIComponent(u.origin + u.pathname).slice(root.length) || 'index.html';
+  if (!all[path]) return;
+  e.respondWith(caches.open(STORE).then((c) => c.match(key(path))).then((r) => r ?? fetch(e.request)));
+});

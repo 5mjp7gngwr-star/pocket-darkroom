@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
-const FILMS = [['kodak_portra_400', 'Portra 400'], ['kodak_gold_200', 'Gold 200'], ['kodak_ektar_100', 'Ektar 100'], ['fujifilm_pro_400h', 'Pro 400H']];
-for (const [v, t] of FILMS) $('film').add(new Option(t, v));
+const { films, papers } = await (await fetch('./data/tables.json')).json();
+for (const [v, f] of Object.entries(films)) $('film').add(new Option(f.name, v));
+for (const [v, p] of Object.entries(papers)) $('paper').add(new Option(p.name, v));
 
 // If Safari kills the page (usually for memory) no error can be shown, so keep
 // a note of the current step and report it on the next visit.
@@ -12,7 +13,7 @@ const recall = () => { try { return localStorage.getItem(NOTE); } catch { return
 let worker, report = '', url, running = false;
 function spawn() {
   worker?.terminate();
-  worker = new Worker('./worker.js', { type: 'module' });
+  worker = new Worker('./test-worker.js', { type: 'module' });
   worker.onmessage = ({ data }) => handlers[data.type](data);
   worker.onerror = (e) => fail(`Worker failed: ${e.message || 'could not load'}`, true);
 }
@@ -77,9 +78,11 @@ const handlers = {
     if (url) URL.revokeObjectURL(url);
     url = null;
     $('download').replaceChildren();
-    if (d.tiff) {
-      url = URL.createObjectURL(d.tiff);
-      const a = Object.assign(document.createElement('a'), { href: url, download: 'pocket-darkroom.tif', textContent: `Save TIFF (${mb(d.tiff.size)})` });
+    if (d.file) {
+      const ext = d.file.type === 'image/tiff' ? 'tif' : 'jpg';
+      times.push([`Saved ${ext}`, mb(d.file.size)]);
+      url = URL.createObjectURL(d.file);
+      const a = Object.assign(document.createElement('a'), { href: url, download: `pocket-darkroom.${ext}`, textContent: `Save ${ext} (${mb(d.file.size)})` });
       $('download').append(a);
     }
     $('status').textContent = `Finished in ${(d.total / 1000).toFixed(1)} s`;
@@ -92,13 +95,13 @@ function start(extra) {
   busy(true);
   const on = (id) => $(id).checked;
   const f = extra.file;
-  setup = `Settings: ${$('film').value}, EV ${$('ev').value}, tile ${$('core').value}, ${['grain', 'halation', 'couplers', 'profile', 'save'].filter(on).join(' + ')}; `
+  setup = `Settings: ${$('film').value} on ${$('paper').value}, EV ${$('ev').value}, tile ${$('core').value}, ${['grain', 'halation', 'couplers', 'profile', 'ondevice'].filter(on).join(' + ')}${$('save').value && `, file ${$('save').value}`}; `
     + (f ? `file ${f.name.split('.').pop()} ${mb(f.size)}` : 'synthetic 48 MP');
   $('copy').textContent = 'Copy report';
   $('copy').hidden = true;
   lastStep = 'Starting…';
   remember(lastStep);
-  worker.postMessage({ film: $('film').value, ev: Number($('ev').value), save: on('save'),
+  worker.postMessage({ film: $('film').value, ev: Number($('ev').value), save: $('save').value, paper: $('paper').value, onDevice: on('ondevice'),
     options: { core: Number($('core').value), grain: on('grain'), halation: on('halation'), couplers: on('couplers'), profile: on('profile') }, ...extra });
 }
 $('file').onchange = () => busy(running); // a new choice must not start a second run
@@ -117,3 +120,4 @@ if (cut && window.isSecureContext) {
   [lastStep, setup] = cut.split('\n');
   fail('The last run was cut off: the page closed or reloaded before it finished. If you did not do that, Safari probably ran out of memory.');
 }
+window.ready = true;

@@ -13,6 +13,9 @@ owners and only identify the stock being simulated.
 - The film and paper profiles in `data/profiles`, copied unmodified, and data
   derived from them. Licensed CC BY-SA 4.0; full terms in
   `data/SPEKTRAFILM_LICENSE.txt`.
+- The prepared tables in `data/film`, `data/tables.bin` and `data/tables.json`,
+  derived from those profiles and also licensed CC BY-SA 4.0. What was done to
+  make them is in `data/CHANGELOG.txt`.
 - `data/luts/spectral_upsampling/irradiance_xy_tc.npy` (the hanatos2025
   spectral upsampling table, credited to hanatos,
   <https://github.com/hanatos>) and the neutral filter table in

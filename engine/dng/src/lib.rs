@@ -153,6 +153,26 @@ pub struct Dng<S: Source> {
     pub cache_peak: usize,
     pub tiles_decoded: usize,
     pub notes: Vec<String>,
+    overview: Option<Overview>,
+}
+
+/// Preview image and metering samples, gathered in one pass over the raw tiles.
+pub struct Overview {
+    pub size: (usize, usize),
+    pub image: Vec<f32>,
+    pub meter_size: (usize, usize),
+    pub meter: Vec<f32>,
+    /// Per axis and source pixel: first output pixel it covers, and its share.
+    share: [Vec<(usize, f32)>; 2],
+}
+
+/// Source pixel behind each output pixel of an order-0 rescale.
+fn nearest(o: usize, out: usize, n: usize) -> usize {
+    (((o as f64 + 0.5) * n as f64 / out as f64 - 0.5).round() as usize).min(n - 1)
+}
+fn fit(max: usize, w: usize, h: usize) -> (usize, usize) {
+    let k = (max as f64 / w.max(h) as f64).min(1.0);
+    ((w as f64 * k).round().max(1.0) as usize, (h as f64 * k).round().max(1.0) as usize)
 }
 
 fn m3(v: Vec<f64>) -> Option<M3> {
@@ -315,7 +335,7 @@ impl<S: Source> Dng<S> {
             baseline_ev: tag(50730).map_or(0.0, |v| v[0]),
             kelvin, neutral, matrix,
             cache: BTreeMap::new(), clock: 0, cache_budget: 96 << 20, cache_bytes: 0, cache_peak: 0, tiles_decoded: 0,
-            notes, src,
+            notes, src, overview: None,
         };
         // A single-strip file is one "tile"; it must fit whatever the budget.
         d.cache_budget = d.cache_budget.max(tile_w * tile_h * spp * 2);
@@ -534,14 +554,84 @@ impl<S: Source> Dng<S> {
         Ok(out)
     }
 
+    pub fn overview_begin(&mut self, image: usize, meter: usize) -> usize {
+        let size = fit(image, self.width, self.height);
+        let meter_size = fit(meter, self.width, self.height);
+        let share = |n: usize, out: usize| {
+            let k = out as f64 / n as f64;
+            (0..n)
+                .map(|i| {
+                    let (a, b) = (i as f64 * k, (i + 1) as f64 * k);
+                    let o = (a as usize).min(out - 1);
+                    let first = if b > (o + 1) as f64 && o + 1 < out { ((o + 1) as f64 - a) / k } else { 1.0 };
+                    (o, first as f32)
+                })
+                .collect()
+        };
+        self.overview = Some(Overview {
+            size, image: vec![0.0; size.0 * size.1 * 3], meter_size, meter: vec![0.0; meter_size.0 * meter_size.1 * 3],
+            share: [share(self.width, size.0), share(self.height, size.1)],
+        });
+        self.full_h.div_ceil(self.tile_h)
+    }
+
+    /// Read raw tile row `ty`. Going tile by tile decodes each of them once,
+    /// even when the cache cannot hold a whole row.
+    pub fn overview_step(&mut self, ty: usize) -> Result<(), String> {
+        const BLOCK: usize = 512; // single-strip files are one huge tile
+        let mut o = self.overview.take().ok_or("overview_begin was not called")?;
+        let area = (o.size.0 as f64 * o.size.1 as f64 / (self.width as f64 * self.height as f64)) as f32;
+        let span = |t: usize, size: usize, off: usize, n: usize| {
+            ((t * size).saturating_sub(off).min(n), ((t + 1) * size).saturating_sub(off).min(n))
+        };
+        let (ya, yb) = span(ty, self.tile_h, self.oy, self.height);
+        let hits = |out: usize, n: usize, a: usize, b: usize| -> Vec<(usize, usize)> {
+            (0..out).map(|i| (i, nearest(i, out, n))).filter(|&(_, s)| s >= a && s < b).collect()
+        };
+        for tx in 0..self.tiles_x {
+            let (xa, xb) = span(tx, self.tile_w, self.ox, self.width);
+            for y in (ya..yb).step_by(BLOCK) {
+                for x in (xa..xb).step_by(BLOCK) {
+                    let (w, h) = (BLOCK.min(xb - x), BLOCK.min(yb - y));
+                    let p = self.region(x, y, w, h)?;
+                    for j in 0..h {
+                        let (oy, fy) = o.share[1][y + j];
+                        for i in 0..w {
+                            let (ox, fx) = o.share[0][x + i];
+                            let s = &p[(j * w + i) * 3..][..3];
+                            for (dy, wy) in [(0, fy), (1, 1.0 - fy)] {
+                                for (dx, wx) in [(0, fx), (1, 1.0 - fx)] {
+                                    let k = wx * wy * area;
+                                    if k > 0.0 {
+                                        let d = &mut o.image[((oy + dy) * o.size.0 + ox + dx) * 3..][..3];
+                                        d.iter_mut().zip(s).for_each(|(d, s)| *d += s * k);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let (mw, mh) = o.meter_size;
+                    for &(j, sy) in &hits(mh, self.height, y, y + h) {
+                        for &(i, sx) in &hits(mw, self.width, x, x + w) {
+                            o.meter[(j * mw + i) * 3..][..3].copy_from_slice(&p[((sy - y) * w + sx - x) * 3..][..3]);
+                        }
+                    }
+                }
+            }
+        }
+        self.overview = Some(o);
+        Ok(())
+    }
+
+    pub fn overview_end(&mut self) -> Result<Overview, String> {
+        self.overview.take().ok_or_else(|| "overview_begin was not called".into())
+    }
+
     /// Nearest-neighbour thumbnail (long edge `max`) for exposure metering,
     /// sampled the way Python's `small_preview` (order-0 rescale) does.
     pub fn meter_grid(&mut self, max: usize) -> Result<(usize, usize, Vec<f32>), String> {
-        let k = (max as f64 / self.width.max(self.height) as f64).min(1.0);
-        let (sw, sh) = ((self.width as f64 * k).round() as usize, (self.height as f64 * k).round() as usize);
-        let map = |o: usize, out: usize, n: usize| {
-            (((o as f64 + 0.5) * n as f64 / out as f64 - 0.5).round() as usize).min(n - 1)
-        };
+        let (sw, sh) = fit(max, self.width, self.height);
+        let map = nearest;
         let mut v = vec![0f32; sw * sh * 3];
         // Walk raw tile by raw tile so each is decoded once even when the
         // cache cannot hold a full row of tiles.

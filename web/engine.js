@@ -175,18 +175,19 @@ export class Engine {
     this.tapData = [];
     const px = (v) => v.map((a) => a / um);
     const P = { um, scatter: [], halation: [], dir: [], sub: [] };
+    const strength = h.strength.map((a) => a * opt.halationAmount);
     if (h.active && opt.halation) {
       const tw = h.tailWeight, s = h.scatterAmount;
       P.identity = 1 - s;
       P.scatter.push([this.addBlur(px(h.coreUm)), tw.map((t) => s * (1 - t))]);
       for (const [a, r] of EXP_FIT) P.scatter.push([this.addBlur(px(scale3(h.tailUm, r))), tw.map((t) => s * t * a)]);
-      if (max3(h.strength) > 0) {
+      if (max3(strength) > 0) {
         const decay = Array.from({ length: h.bounces }, (_, k) => h.decay ** k);
         const total = decay.reduce((a, b) => a + b);
-        P.norm = h.strength.map((a) => (h.renormalize ? 1 / (1 + a) : 1));
+        P.norm = strength.map((a) => (h.renormalize ? 1 / (1 + a) : 1));
         decay.forEach((d, k) => P.halation.push([
           this.addBlur(px(scale3(h.sigmaUm, Math.sqrt(k + 1)))),
-          h.strength.map((a, i) => a * P.norm[i] * d / total)]));
+          strength.map((a, i) => a * P.norm[i] * d / total)]));
       }
     }
     if (opt.couplers) {
@@ -194,11 +195,13 @@ export class Engine {
       P.dir.push([this.addBlur(px(scale3(one, sizeUm))), scale3(one, 1 - w)]);
       for (const [a, r] of EXP_FIT) P.dir.push([this.addBlur(px(scale3(one, tailUm * r))), scale3(one, a * w)]);
     }
-    if (c.grain.active && opt.grain) {
+    if (c.grain.active && opt.grain && opt.grainAmount > 0) {
       const g = c.grain;
       if (g.microSigmaNm * 0.001 / um > 0.05) P.note = 'grain micro-structure (pixels under 0.6 um) is not implemented';
       for (const l of g.sublayers) {
-        const npp = l.particlesPerUm2.map((v) => v * um * um);
+        // Larger grains mean fewer of them: the noise grows with the
+        // square root of the particle area, so amount 2 is twice the noise.
+        const npp = l.particlesPerUm2.map((v) => v * um * um / opt.grainAmount ** 2);
         P.sub.push({ ...l, npp, blur: this.addBlur(l.densityMax.map((d, i) => g.dyeCloudUm * Math.sqrt(d / npp[i]))) });
       }
       P.grainBlur = this.addBlur([g.blurPx, g.blurPx, g.blurPx]);
@@ -222,18 +225,26 @@ export class Engine {
   /**
    * Render a whole image tile by tile.
    * source: {width, height, region(x, y, w, h) -> Float32Array linear ProPhoto}
+   * `window` {x, y, w, h} limits the work to a part of the image; every pixel
+   * comes out the same as in a full render. `halationAmount` and `grainAmount`
+   * scale spektrafilm's halation_amount and sqrt(particle_area_um2); 1 matches it.
    * onTile({x, y, w, h, data}) receives RGBA8 (or float RGB) as soon as ready.
    */
   async render(source, options, onTile) {
     const opt = { core: 1024, ev: 0, seed: 1, halation: true, couplers: true, grain: true, glare: true,
-      unsharp: true, asFloat: false, profile: true, ...options };
+      halationAmount: 1, grainAmount: 1, unsharp: true, asFloat: false, profile: true, ...options };
     const { width: W, height: H } = source;
     this.profile = opt.profile;
     this.times = {};
     this.gpu.peak = this.gpu.live;
     const P = this.plan(W, H, opt);
-    const whole = Math.max(W, H) <= opt.core;
-    const core = whole ? Math.max(W, H) : Math.ceil(opt.core / GRID) * GRID;
+    const snap = (v) => Math.floor(v / GRID) * GRID;
+    const R = opt.window ? { x: snap(opt.window.x), y: snap(opt.window.y) } : { x: 0, y: 0 };
+    R.x1 = opt.window ? Math.min(W, opt.window.x + opt.window.w) : W;
+    R.y1 = opt.window ? Math.min(H, opt.window.y + opt.window.h) : H;
+    const rw = R.x1 - R.x, rh = R.y1 - R.y;
+    const whole = Math.max(rw, rh) <= opt.core;
+    const core = whole ? Math.max(rw, rh) : Math.ceil(opt.core / GRID) * GRID;
     const fw = Math.min(W, core + 2 * P.margin), fh = Math.min(H, core + 2 * P.margin);
     const full = fw * fh * 12, S = GPUBufferUsage.STORAGE, D = GPUBufferUsage.COPY_DST;
     const limit = Math.min(this.device.limits.maxStorageBufferBindingSize, this.device.limits.maxBufferSize);
@@ -243,16 +254,16 @@ export class Engine {
     const b = [0, 1, 2, 3].map(() => this.buffer(full, S | D));
     const half = Math.ceil(fw / 2) * Math.ceil(fh / 2) * 12;
     this.small = [0, 1].map(() => this.buffer(half, S));
-    const outSize = Math.min(W, core) * Math.min(H, core) * (opt.asFloat ? 12 : 4);
+    const outSize = Math.min(rw, core) * Math.min(rh, core) * (opt.asFloat ? 12 : 4);
     const out = this.buffer(outSize, S | GPUBufferUsage.COPY_SRC);
     const read = this.buffer(outSize, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
     const oom = await this.device.popErrorScope();
     let tiles = 0;
     try {
       if (oom) throw new Error(`GPU out of memory: ${oom.message}`);
-      for (let y = 0; y < H; y += core) {
-        for (let x = 0; x < W; x += core) {
-          const t = { x, y, w: Math.min(core, W - x), h: Math.min(core, H - y) };
+      for (let y = R.y; y < R.y1; y += core) {
+        for (let x = R.x; x < R.x1; x += core) {
+          const t = { x, y, w: Math.min(core, R.x1 - x), h: Math.min(core, R.y1 - y) };
           t.data = await this.tile(source, t, P, opt, b, out, read);
           tiles++;
           if (this.lost) throw new Error(this.lost);

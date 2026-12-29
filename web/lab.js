@@ -1,11 +1,6 @@
-// WASM side: data files, calibration cache and image sources.
+// WASM side: on-device calibration and image sources.
 import init, * as wasm from './pkg/pd_engine.js';
 
-export const FILMS = {
-  kodak_portra_400: 'Kodak Portra 400', kodak_gold_200: 'Kodak Gold 200',
-  kodak_ektar_100: 'Kodak Ektar 100', fujifilm_pro_400h: 'Fujifilm Pro 400H',
-};
-const PRINT = 'kodak_portra_endura';
 const loaded = new Set();
 
 async function need(path) {
@@ -21,10 +16,14 @@ export async function load() {
   return wasm;
 }
 
-export async function calibrate(film, ev) {
-  await Promise.all([need(`profiles/${film}.json`), need(`profiles/${PRINT}.json`),
+/** Everything `calibrate` needs. The app uses the prepared tables instead. */
+export function calibrationFiles(film, paper) {
+  return Promise.all([need(`profiles/${film}.json`), need(`profiles/${paper}.json`),
     need('filters/neutral_print_filters.json'), need('luts/spectral_upsampling/irradiance_xy_tc.npy')]);
-  const c = wasm.calibrate(film, PRINT, ev);
+}
+
+export function calibrate(film, paper) {
+  const c = wasm.calibrate(film, paper, 0);
   const out = [JSON.parse(c.json), c.tables];
   c.free();
   return out;
@@ -37,6 +36,14 @@ export function dngSource(read, size) {
     width: info.width, height: info.height, info,
     region: (x, y, w, h) => d.region(x, y, w, h),
     meter: () => d.autoexposure_ev(),
+    /** Small preview image and exposure in one pass; `tick(0..1)` reports progress. */
+    async overview(max, tick) {
+      const n = d.overview_begin(max);
+      for (let i = 0; i < n; i++) { d.overview_step(i); await tick?.((i + 1) / n); }
+      const o = d.overview_end(), r = { width: o.width, height: o.height, ev: o.ev, data: o.data };
+      o.free();
+      return r;
+    },
     stats: () => JSON.parse(d.stats),
     free: () => d.free(),
   };

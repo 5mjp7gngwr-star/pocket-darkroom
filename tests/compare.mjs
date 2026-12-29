@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 
 const dir = path.resolve(process.argv[2]);
 const web = path.resolve(import.meta.dirname, '../web');
-const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm', '.json': 'application/json' };
+const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm', '.json': 'application/json', '.txt': 'text/plain' };
 const server = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]);
   if (q.method === 'POST') {
@@ -25,21 +25,24 @@ const origin = `http://localhost:${server.address().port}`;
 const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'] });
 const page = await browser.newPage();
 page.on('console', (m) => console.log(m.text()));
-await page.goto(`${origin}/`);
+await page.goto(`${origin}/NOTICE.txt`);
 const cases = JSON.parse(fs.readFileSync(path.join(dir, 'cases.json')));
-await page.evaluate(async (cases) => {
-  const lab = await import('/lab.js'), { Engine } = await import('/engine.js');
+const more = process.argv[3] === 'more'; // extra cases: seams are covered by the main set
+await page.evaluate(async ([cases, more]) => {
+  const lab = await import('/lab.js'), { Engine } = await import('/engine.js'), { tablesFor } = await import('/tables.js');
   await lab.load();
   const e = await Engine.create('');
   const images = {};
   let film;
   const save = (n, d) => fetch(`/${n}`, { method: 'POST', body: d });
   for (const c of cases) {
-    if (film !== c.film) e.setCalibration(...await lab.calibrate(film = c.film, 0));
+    const key = `${c.film}/${c.print}`;
+    if (film !== key) e.setCalibration(...await tablesFor(c.film, c.print ?? 'kodak_portra_endura'));
+    film = key;
     images[c.image] ??= new Float32Array(await (await fetch(`/ref/${c.image}.f32`)).arrayBuffer());
     const src = lab.arraySource(c.w, c.h, images[c.image]);
     const opt = { pixelUm: c.um, grain: c.grain, glare: false, asFloat: true, profile: false,
-      halation: c.spatial, unsharp: c.spatial, ev: c.ae ? src.meter() : 0 };
+      halation: c.spatial, unsharp: c.spatial, ev: c.ae ? src.meter() : c.ev ?? 0, halationAmount: c.halation ?? 1, grainAmount: c.grainAmount ?? 1 };
     const run = async (core, extra) => {
       const full = new Float32Array(c.w * c.h * 3);
       const r = await e.render(src, { ...opt, core, ...extra }, ({ x, y, w, h, data }) => {
@@ -51,13 +54,13 @@ await page.evaluate(async (cases) => {
     if (!c.spatial) e.cal.dirDiffusion = { sizeUm: 0, tailUm: 0, tailWeight: 0.06 };
     const [a, ra] = await run(4096);
     await save(`out${c.id}.f32`, a);
-    if (c.id < 3 || (c.grain && c.id < 7)) {
+    if (!more && (c.id < 3 || (c.grain && c.id < 7))) {
       const [b, rb] = await run(256);
       await save(`tiled${c.id}.f32`, b);
       console.log(`case ${c.id}: ${rb.tiles} tiles, margin ${rb.margin}`);
     }
     if (!c.spatial) film = null;
   }
-}, cases);
+}, [cases, more]);
 await browser.close();
 server.close();

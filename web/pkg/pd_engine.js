@@ -93,6 +93,36 @@ export class DngFile {
         return this;
     }
     /**
+     * Start the single pass that makes both the small preview image (long
+     * edge `max`) and the metering samples. Returns the number of steps.
+     * @param {number} max
+     * @returns {number}
+     */
+    overview_begin(max) {
+        const ret = wasm.dngfile_overview_begin(this.__wbg_ptr, max);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Overview}
+     */
+    overview_end() {
+        const ret = wasm.dngfile_overview_end(this.__wbg_ptr);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return Overview.__wrap(ret[0]);
+    }
+    /**
+     * Read one row of raw tiles.
+     * @param {number} step
+     */
+    overview_step(step) {
+        const ret = wasm.dngfile_overview_step(this.__wbg_ptr, step);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
      * Linear ProPhoto RGB, interleaved.
      * @param {number} x
      * @param {number} y
@@ -126,6 +156,136 @@ export class DngFile {
     }
 }
 if (Symbol.dispose) DngFile.prototype[Symbol.dispose] = DngFile.prototype.free;
+
+/**
+ * Full-size JPEG, written while the tiles arrive. See `jpeg.rs`.
+ */
+export class JpegWriter {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        JpegWriterFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_jpegwriter_free(ptr, 0);
+    }
+    finish() {
+        const ret = wasm.jpegwriter_finish(this.__wbg_ptr);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * @param {number} width
+     * @param {number} height
+     * @param {number} quality
+     * @param {number} orientation
+     */
+    constructor(width, height, quality, orientation) {
+        const ret = wasm.jpegwriter_new(width, height, quality, orientation);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        JpegWriterFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {Uint8Array | number[]} rgb
+     */
+    push(rgb) {
+        const ptr0 = passArray8ToWasm0(rgb, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.jpegwriter_push(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
+        }
+    }
+    /**
+     * Bytes produced since the last call.
+     * @returns {Uint8Array}
+     */
+    take() {
+        const ret = wasm.jpegwriter_take(this.__wbg_ptr);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+}
+if (Symbol.dispose) JpegWriter.prototype[Symbol.dispose] = JpegWriter.prototype.free;
+
+/**
+ * Small linear ProPhoto version of the photo, and its measured exposure.
+ */
+export class Overview {
+    static __wrap(ptr) {
+        const obj = Object.create(Overview.prototype);
+        obj.__wbg_ptr = ptr;
+        OverviewFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        OverviewFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_overview_free(ptr, 0);
+    }
+    /**
+     * @returns {number}
+     */
+    get ev() {
+        const ret = wasm.__wbg_get_overview_ev(this.__wbg_ptr);
+        return ret;
+    }
+    /**
+     * @returns {number}
+     */
+    get height() {
+        const ret = wasm.__wbg_get_overview_height(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    get width() {
+        const ret = wasm.__wbg_get_overview_width(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    get data() {
+        const ret = wasm.overview_data(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} arg0
+     */
+    set ev(arg0) {
+        wasm.__wbg_set_overview_ev(this.__wbg_ptr, arg0);
+    }
+    /**
+     * @param {number} arg0
+     */
+    set height(arg0) {
+        wasm.__wbg_set_overview_height(this.__wbg_ptr, arg0);
+    }
+    /**
+     * @param {number} arg0
+     */
+    set width(arg0) {
+        wasm.__wbg_set_overview_width(this.__wbg_ptr, arg0);
+    }
+}
+if (Symbol.dispose) Overview.prototype[Symbol.dispose] = Overview.prototype.free;
 
 /**
  * The reference's centre-weighted meter, on an image of at most 256 px
@@ -284,6 +444,12 @@ const CalibrationFinalization = (typeof FinalizationRegistry === 'undefined')
 const DngFileFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dngfile_free(ptr, 1));
+const JpegWriterFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_jpegwriter_free(ptr, 1));
+const OverviewFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_overview_free(ptr, 1));
 
 function addToExternrefTable0(obj) {
     const idx = wasm.__externref_table_alloc();

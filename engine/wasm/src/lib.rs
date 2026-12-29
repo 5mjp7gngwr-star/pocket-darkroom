@@ -4,6 +4,8 @@
 //! spectral calibration and derive every table the GPU chain needs. Instead of
 //! a wgpu backend, `Capture` records those tables and hands them to JavaScript,
 //! which drives the WGSL shaders through the browser's own WebGPU.
+mod jpeg;
+
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -196,6 +198,13 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
     if film.is_bw() {
         return Err(js_err("only colour film is wired up in this proof"));
     }
+    // The vendored crates fall back to daylight for a light source they do not
+    // know, which looks plausible and is wrong.
+    for light in [&film.info.reference_illuminant, &print.info.viewing_illuminant] {
+        if !["D50", "D55", "D65", "T", "K75P"].contains(&light.as_str()) {
+            return Err(js_err(format!("unknown light source {light}")));
+        }
+    }
     let mut params = RuntimeParams::default();
     params.io.input_color_space = INPUT_SPACE.into();
     params.camera.auto_exposure = false; // measured separately, see `autoexposure_ev`
@@ -325,8 +334,60 @@ impl DngFile {
         let (w, h, v) = self.0.meter_grid(256).map_err(js_err)?;
         Ok(autoexposure_ev(w as u32, h as u32, &v))
     }
+    /// Start the single pass that makes both the small preview image (long
+    /// edge `max`) and the metering samples. Returns the number of steps.
+    pub fn overview_begin(&mut self, max: usize) -> usize {
+        self.0.overview_begin(max, 256)
+    }
+    /// Read one row of raw tiles.
+    pub fn overview_step(&mut self, step: usize) -> Result<(), JsError> {
+        self.0.overview_step(step).map_err(js_err)
+    }
+    pub fn overview_end(&mut self) -> Result<Overview, JsError> {
+        let o = self.0.overview_end().map_err(js_err)?;
+        let ev = autoexposure_ev(o.meter_size.0 as u32, o.meter_size.1 as u32, &o.meter);
+        Ok(Overview { width: o.size.0, height: o.size.1, ev, data: o.image })
+    }
     #[wasm_bindgen(getter)]
     pub fn stats(&self) -> String {
         json!({"tilesDecoded": self.0.tiles_decoded, "cachePeak": self.0.cache_peak}).to_string()
+    }
+}
+
+/// Small linear ProPhoto version of the photo, and its measured exposure.
+#[wasm_bindgen]
+pub struct Overview {
+    pub width: usize,
+    pub height: usize,
+    pub ev: f32,
+    data: Vec<f32>,
+}
+#[wasm_bindgen]
+impl Overview {
+    #[wasm_bindgen(getter)]
+    pub fn data(&self) -> Vec<f32> {
+        self.data.clone()
+    }
+}
+
+/// Full-size JPEG, written while the tiles arrive. See `jpeg.rs`.
+#[wasm_bindgen]
+pub struct JpegWriter(jpeg::Jpeg);
+
+#[wasm_bindgen]
+impl JpegWriter {
+    #[wasm_bindgen(constructor)]
+    pub fn new(width: usize, height: usize, quality: u32, orientation: u16) -> Result<JpegWriter, JsError> {
+        jpeg::Jpeg::new(width, height, quality, orientation).map(JpegWriter).map_err(js_err)
+    }
+    pub fn push(&mut self, rgb: &[u8]) -> Result<(), JsError> {
+        self.0.push(rgb).map_err(js_err)
+    }
+    pub fn finish(&mut self) -> Result<(), JsError> {
+        self.0.finish().map_err(js_err)
+    }
+    /// Bytes produced since the last call.
+    pub fn take(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0.out)
     }
 }

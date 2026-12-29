@@ -20,6 +20,17 @@ for (const [name, tol] of Object.entries(truth)) {
     const r = d.region(x, y, w, h);
     for (let j = 0; j < h && same; j++) for (let k = 0; k < w * 3; k++) if (r[j * w * 3 + k] !== full[((y + j) * W + x) * 3 + k]) { same = false; break; }
   }
+  // The app's single-pass reader: exposure as metered, and true pixel averages.
+  const steps = d.overview_begin(300);
+  for (let k = 0; k < steps; k++) d.overview_step(k);
+  const o = d.overview_end(), small = o.data;
+  let off = 0;
+  for (let y = 0; y < 225; y++) for (let x = 0; x < 300; x++) for (let c = 0; c < 3; c++) {
+    let s = 0;
+    for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) s += full[((y * 4 + j) * W + x * 4 + k) * 3 + c];
+    off = Math.max(off, Math.abs(s / 16 - small[(y * 300 + x) * 3 + c]));
+  }
+  check(o.width === 300 && o.height === 225 && off < 1e-5 && o.ev === d.autoexposure_ev(), `${name}: preview averages within ${off.toExponential(1)}, same exposure as the meter`);
   check(max <= tol && same && W === 1200 && H === 900,
     `${name}: ${i.kind}, ${i.compression}, max error ${max.toExponential(1)}, mean ${(sum / ref.length).toExponential(1)}, regions ${same ? 'match' : 'DIFFER'}, ${ms.toFixed(0)} ms`);
 }
