@@ -379,4 +379,5 @@ try {
   if (cut) note(`The last save (${cut}) was cut off. If you did not close the app, the iPhone probably ran out of memory.`, { bad: true });
   marker(null);
 } catch { /* storage off */ }
+if ($('file').files.length) $('file').onchange(); // chosen while the app was still loading
 window.app = { get look() { return look; }, get info() { return info; }, get zoom() { return zoom; }, get settled() { return !!info && shown === JSON.stringify([look, zoom]); } }; // for the tests

@@ -30,7 +30,7 @@ const look = () => page.evaluate(() => {
   for (let i = 0; i < d.length; i += 4) { s += d[i] + d[i + 1] + d[i + 2]; h = (h * 31 + d[i] + 256 * d[i + 1] + 65536 * d[i + 2]) | 0; }
   return { mean: s / d.length * 4 / 3, hash: h, w: c.width, h: c.height };
 });
-const settled = () => page.waitForFunction(() => window.app.settled && document.getElementById('note').hidden, null, { timeout: 60000 });
+const settled = () => page.waitForFunction(() => window.app?.settled && document.getElementById('note').hidden, null, { timeout: 60000 });
 /** Act, then wait for the picture that belongs to the new settings. */
 async function after(act) { await act(); await settled(); return look(); }
 const slide = (v) => page.evaluate((x) => { const r = document.getElementById('range'); r.value = x; r.dispatchEvent(new Event('input')); }, v);
@@ -39,8 +39,12 @@ const tab = (n) => page.click(`#tabs [data-tab=${n}]`);
 await page.goto(url);
 await page.waitForURL('**/pocket-darkroom/web/');
 if (part('controls')) await shot('1-welcome');
+// Choose the photo while the app is still loading, as on a slow connection.
+await page.route('**/data/tables.json', async (r) => { await new Promise((k) => setTimeout(k, 1500)); await r.continue().catch(() => {}); });
+await page.reload({ waitUntil: 'commit' });
 await page.setInputFiles('#file', dng);
-await page.waitForFunction(() => window.app.info, null, { timeout: 60000 });
+await page.waitForFunction(() => window.app?.info, null, { timeout: 60000 });
+await page.unrouteAll({ behavior: 'ignoreErrors' });
 await settled();
 const first = await look();
 check(await page.textContent('#match') === 'Matches spektrafilm', 'defaults are labelled as matching spektrafilm');
@@ -161,7 +165,7 @@ server.closeAllConnections(); server.close();
 await context.setOffline(true);
 await page.goto(`${url}web/`);
 await page.setInputFiles('#file', dng);
-await page.waitForFunction(() => window.app.info, null, { timeout: 60000 });
+await page.waitForFunction(() => window.app?.info, null, { timeout: 60000 });
 await settled();
 check((await look()).hash === first.hash, 'offline: starts, opens the photo and gives the same picture');
 const c200 = await after(() => page.click('#film [data-value=fujifilm_c200]'));
