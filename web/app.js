@@ -16,10 +16,10 @@ const SLIDERS = {
   halation: { name: 'Halation', min: 0, max: 500, step: 10, to: (n) => n / 100, from: (v) => Math.round(v * 100), show: (n) => (n ? `${n}%` : 'Off'),
     hint: '100% matches spektrafilm. Red glow around bright edges.' },
 };
-const TABS = [['film', 'Film'], ['paper', 'Paper'], ...Object.entries(SLIDERS).map(([k, s]) => [k, s.name])];
+const TABS = [['film', 'Film'], ['paper', 'Paper'], ...Object.entries(SLIDERS).map(([k, s]) => [k, s.name]), ['presets', 'Presets']];
 
 let worker, file = null, info = null, look = { ...DEFAULT }, tab = 'film';
-let normal = null, detail = null, zoom = null, holding = false, retried = false, result = null, saving = false, shown = '';
+let normal = null, holding = false, retried = false, result = null, saving = false, shown = '';
 
 // ---- worker ---------------------------------------------------------------
 
@@ -30,7 +30,8 @@ function spawn() {
   worker.onerror = (e) => on.error({ message: e.message || 'The app could not start. Check the connection and reload.', fatal: false });
   worker.postMessage({ type: 'prepare', film: look.film });
 }
-const ask = () => { if (info) worker.postMessage({ type: 'look', look: { ...look }, box: zoom }); };
+const ask = () => { if (info) worker.postMessage({ type: 'look', look: { ...look } }); };
+let memory = null;
 
 const on = {
   ready() { offline(); },
@@ -39,32 +40,48 @@ const on = {
   },
   opened(d) {
     info = { ...d.info, width: d.width, height: d.height };
+    normal?.before?.close(); normal?.image?.close();
     normal = { before: d.before };
+    dropSharp(true);
+    if (!reopening) view.fit = true;
+    reopening = false;
     document.body.classList.remove('empty');
-    for (const id of ['controls', 'compare', 'save', 'match', 'zoom', 'photo']) $(id).hidden = false;
+    for (const id of ['controls', 'compare', 'save', 'zoom', 'photo', 'recipe']) $(id).hidden = false;
     $('welcome').hidden = true;
     note('Developing…');
     describe();
-    draw();
+    refresh();
+    setView(view.fit ? 0 : view.s, view.x, view.y);
     ask();
   },
   preview(d) {
+    if (!normal) { d.image.close(); return; }
     normal.image?.close();
     normal.image = d.image;
-    shown = JSON.stringify([d.look, null]);
-    retried = false;
+    shown = JSON.stringify(d.look);
+    if (!coarse()) retried = false; // else only once the sharp part has worked too
     note('');
-    if (!zoom) draw();
+    dropSharp();
+    draw();
+    sharpenSoon();
   },
-  detail(d) {
-    if (!zoom) { d.image.close(); d.before.close(); return; }
-    detail?.image.close(); detail?.before.close();
-    detail = d;
-    shown = JSON.stringify([d.look, d.box]);
-    retried = false;
-    note('');
-    if (!drag) { offset = [0, 0]; draw(); }
+  tile(d) {
+    const l = d.id !== viewId ? null : d.before ? plainLayer : layers.at(-1);
+    l?.canvas.getContext('2d').drawImage(d.image, d.x, d.y);
+    d.image.close();
+    if (l) draw();
   },
+  sharp(d) {
+    if (d.id !== viewId) return;
+    if (d.before) plainLayer.done = true;
+    else {
+      layers.at(-1).done = true;
+      for (const l of layers.splice(0, layers.length - 1)) l.canvas.width = 0;
+      retried = false;
+    }
+    draw();
+  },
+  memory(d) { memory = d; describe(); },
   saved(d) {
     marker(null);
     saving = false;
@@ -72,7 +89,7 @@ const on = {
     result = new File([d.file], `${filmName(d.look.film)} ${stamp()}.${ext}`.replace(/[^\w. ()-]/g, ''), { type: d.file.type });
     const can = navigator.canShare?.({ files: [result] });
     $('sheet-title').textContent = 'Ready';
-    $('sheet-text').textContent = `${info.width} × ${info.height} pixels, ${(result.size / 1e6).toFixed(1)} MB.${can && ext === 'jpg' ? ' In the share sheet, choose Save Image.' : ''}`;
+    $('sheet-text').textContent = `${dimensions()} pixels, ${(result.size / 1e6).toFixed(1)} MB.${can && ext === 'jpg' ? ' In the share sheet, choose Save Image.' : ''}`;
     $('sheet-bar').hidden = true;
     $('share').hidden = !can;
     $('download').hidden = can;
@@ -91,16 +108,18 @@ const on = {
       if (info && file && !retried) { retried = true; note('Restarting the engine…'); reopen(); return; }
     }
     if (!info) empty();
+    else sharpenSoon();
     note(`${was ? 'Saving failed: ' : ''}${d.message}`, { bad: true, act: ['Copy details', () => navigator.clipboard.writeText(`${d.message}\n${d.stack}\n${navigator.userAgent}`)] });
   },
 };
 
 function empty() {
   document.body.classList.add('empty');
-  for (const id of ['controls', 'compare', 'save', 'match', 'zoom', 'photo']) $(id).hidden = true;
+  for (const id of ['controls', 'compare', 'save', 'match', 'zoom', 'photo', 'recipe']) $(id).hidden = true;
   $('welcome').hidden = false;
 }
-function reopen() { leaveZoom(); worker.postMessage({ type: 'open', file }); }
+let reopening = false;
+function reopen() { reopening = true; shown = ''; worker.postMessage({ type: 'open', file }); }
 
 // ---- messages ---------------------------------------------------------------
 
@@ -117,92 +136,200 @@ function note(text, { bar, bad = false, act } = {}) {
 /** If iOS kills the app while saving, nothing can be shown: say it next time. */
 const marker = (v) => { try { v ? localStorage.setItem('pocket-darkroom-saving', v) : localStorage.removeItem('pocket-darkroom-saving'); } catch { /* storage off */ } };
 
-// ---- drawing ------------------------------------------------------------------
+// ---- the photo on screen ----------------------------------------------------------
+//
+// One canvas covers the stage. `view` says how big the photo is and which spot
+// is in the middle; the preview, the sharp tiles and the "before" picture are
+// all drawn through it, so none of them can move on its own.
+// Coordinates: "photo" is the upright picture, "stored" is the raw file's own
+// orientation, "screen" is in physical pixels of the stage.
 
+const PREVIEW = 1440;
 const TURN = { 1: [1, 0, 0, 1], 2: [-1, 0, 0, 1], 3: [-1, 0, 0, -1], 4: [1, 0, 0, -1], 5: [0, 1, 1, 0], 6: [0, 1, -1, 0], 7: [0, -1, -1, 0], 8: [0, -1, 1, 0] };
 const turn = () => TURN[info.orientation] ?? TURN[1];
-const swapped = () => (info.orientation ?? 1) > 4;
-let offset = [0, 0], drag = null;
+const upright = () => ((info.orientation ?? 1) > 4 ? [info.height, info.width] : [info.width, info.height]);
+const view = { fit: true, s: 1, x: 0, y: 0 }; // s: screen pixels per photo pixel; x, y: photo point in the middle
+let screen = [1, 1], layers = [], plainLayer = null, viewId = 0, sharpenAt = 0, frame = 0, moving = 0;
 
-function draw() {
-  const set = zoom ? detail : normal;
-  const bmp = set && (holding ? set.before : set.image ?? set.before);
+const fitScale = () => { const [w, h] = upright(); return Math.min(screen[0] / w, screen[1] / h); };
+const maxScale = () => Math.max(4, fitScale());
+
+function setView(s, x, y) {
+  const [w, h] = upright(), low = fitScale(), was = view.s;
+  view.fit = s <= low * 1.001;
+  view.s = view.fit ? low : Math.min(s, maxScale());
+  // Never past an edge; a side that is smaller than the screen stays centred.
+  const hold = (v, n, room) => { const half = room / 2 / view.s; return half * 2 >= n ? n / 2 : Math.min(n - half, Math.max(half, v)); };
+  view.x = hold(x, w, screen[0]);
+  view.y = hold(y, h, screen[1]);
+  $('zoom').setAttribute('aria-pressed', String(!view.fit && Math.abs(view.s - 1) < 1e-3));
+  if (Math.abs(view.s / was - 1) > 1e-3) showLevel();
+  draw();
+  sharpenSoon();
+}
+const toPhoto = (px, py) => [view.x + (px - screen[0] / 2) / view.s, view.y + (py - screen[1] / 2) / view.s];
+/** Scale to `s` while photo point `p` stays under screen point `at`. */
+const zoomAbout = (s, p, at) => {
+  const k = Math.min(maxScale(), Math.max(fitScale(), s));
+  setView(k, p[0] - (at[0] - screen[0] / 2) / k, p[1] - (at[1] - screen[1] / 2) / k);
+};
+function glide(s, at) {
+  cancelAnimationFrame(moving);
+  const p = toPhoto(...at), from = view.s, t0 = performance.now(), time = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180;
+  const step = (t) => {
+    const k = time ? Math.min(1, Math.max(0, t - t0) / time) : 1;
+    zoomAbout(k === 1 ? s : from * (s / from) ** (k * (2 - k)), p, at);
+    moving = k < 1 ? requestAnimationFrame(step) : 0;
+  };
+  step(t0);
+}
+
+let levelTimer = 0;
+function showLevel() {
+  $('level').textContent = view.fit ? 'Fit' : `${Math.round(view.s * 100)}%`;
+  $('level').classList.add('on');
+  clearTimeout(levelTimer);
+  levelTimer = setTimeout(() => $('level').classList.remove('on'), 900);
+}
+
+/** Canvas transform from stored pixels to the screen. */
+function matrix() {
+  const [a, b, c, d] = turn(), { s } = view, [w, h] = upright(), W = info.width / 2, H = info.height / 2;
+  let e = screen[0] / 2 + s * (w / 2 - view.x - a * W - c * H), f = screen[1] / 2 + s * (h / 2 - view.y - b * W - d * H);
+  if (Number.isInteger(s)) { e = Math.round(e); f = Math.round(f); } // photo pixels exactly on screen pixels
+  return [a * s, b * s, c * s, d * s, e, f];
+}
+/** The visible part of the stored picture. */
+function visible() {
+  const [a, b, c, d, e, f] = matrix(), k = view.s ** 2;
+  const back = (x, y) => [(a * (x - e) + b * (y - f)) / k, (c * (x - e) + d * (y - f)) / k];
+  const p = back(0, 0), q = back(...screen), lim = (v, n) => Math.min(n, Math.max(0, v));
+  const x = [p[0], q[0]].map((v) => lim(v, info.width)).sort((m, n) => m - n), y = [p[1], q[1]].map((v) => lim(v, info.height)).sort((m, n) => m - n);
+  const x0 = Math.floor(x[0] / 32) * 32, y0 = Math.floor(y[0] / 32) * 32; // the engine's tile grid
+  return { x: x0, y: y0, w: Math.min(info.width, Math.ceil(x[1])) - x0, h: Math.min(info.height, Math.ceil(y[1])) - y0 };
+}
+
+function draw() { frame ||= requestAnimationFrame(paint); }
+function paint() {
+  cancelAnimationFrame(frame);
+  frame = 0;
   $('tag').hidden = !holding;
-  if (!bmp || !info) return;
-  const c = $('photo'), [w, h] = swapped() ? [bmp.height, bmp.width] : [bmp.width, bmp.height];
-  c.width = w; c.height = h;
-  const g = c.getContext('2d'), m = turn();
-  // Rotate about the centre; the offsets put the result back at the origin.
-  g.setTransform(...m, w / 2, h / 2);
-  g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
-  const box = $('stage').getBoundingClientRect(), r = devicePixelRatio;
-  const k = zoom ? 1 / r : Math.min(box.width / w, box.height / h);
-  c.style.width = `${w * k}px`; c.style.height = `${h * k}px`;
-  c.style.imageRendering = zoom ? 'pixelated' : 'auto';
-  c.style.transform = zoom ? `translate(${offset[0]}px, ${offset[1]}px)` : '';
+  const c = $('photo'), g = c.getContext('2d', { alpha: false });
+  if (c.width !== screen[0] || c.height !== screen[1]) { [c.width, c.height] = screen; }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#111';
+  g.fillRect(0, 0, c.width, c.height);
+  const base = normal && (holding ? normal.before : normal.image ?? normal.before);
+  if (!base || !info) return;
+  g.setTransform(...matrix());
+  g.imageSmoothingQuality = 'high';
+  const pixels = view.s === 1 || view.s >= 2; // from 200% on, show the pixels as they are
+  g.imageSmoothingEnabled = !(pixels && base.width === info.width);
+  g.drawImage(base, 0, 0, info.width, info.height);
+  g.imageSmoothingEnabled = !pixels;
+  for (const l of holding ? [plainLayer] : layers) if (l) g.drawImage(l.canvas, l.box.x, l.box.y, l.box.w, l.box.h);
 }
-addEventListener('resize', () => { if (!info) return; if (zoom) zoomTo(centre()); else draw(); });
 
-/** Screen point to a position in the stored (unrotated) photo, 0..1. */
-function locate(x, y) {
-  const r = $('photo').getBoundingClientRect(), m = turn();
-  const u = (x - r.left) / r.width - 0.5, v = (y - r.top) / r.height - 0.5;
-  const p = [m[0] * u + m[1] * v + 0.5, m[2] * u + m[3] * v + 0.5].map((q) => Math.min(1, Math.max(0, q)));
-  return zoom ? [(zoom.x + p[0] * zoom.w) / info.width, (zoom.y + p[1] * zoom.h) / info.height] : p;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const wanted = () => {
+  const box = visible(), k = Math.min(1, view.s);
+  return { box, size: [Math.max(1, Math.round(box.w * k)), Math.max(1, Math.round(box.h * k))] };
+};
+/** Is the preview too coarse for this zoom? (Small photos are previewed in full.) */
+const coarse = () => !view.fit && Math.max(info.width, info.height) > PREVIEW;
+const isSharp = (l, w) => !!l?.done && same(l.box, w.box) && same(l.size, w.size);
+const settled = () => {
+  if (!info || shown !== JSON.stringify(look) || moving || touches.size) return false;
+  if (!coarse()) return true;
+  const w = wanted();
+  return isSharp(layers.at(-1), w) && isSharp(plainLayer, w);
+};
+function sharpenSoon() {
+  clearTimeout(sharpenAt);
+  if (!info) return;
+  if (coarse()) { sharpenAt = setTimeout(sharpen, 160); return; }
+  if (!layers.length && !plainLayer) return;
+  viewId++; // back at the whole photo: stop sharpening and free the memory
+  dropSharp(true);
+  worker.postMessage({ type: 'whole' });
 }
-const centre = () => (zoom ? [(zoom.x + zoom.w / 2) / info.width, (zoom.y + zoom.h / 2) / info.height] : [0.5, 0.5]);
-function zoomTo([u, v]) {
-  const box = $('stage').getBoundingClientRect(), r = Math.min(3, devicePixelRatio);
-  let [w, h] = [box.width * r, box.height * r].map(Math.ceil);
-  if (swapped()) [w, h] = [h, w];
-  w = Math.min(w, info.width); h = Math.min(h, info.height);
-  const put = (p, n, size) => Math.round(Math.min(size - n, Math.max(0, p * size - n / 2)) / 32) * 32;
-  zoom = { x: put(u, w, info.width), y: put(v, h, info.height), w, h };
-  zoom.w = Math.min(w, info.width - zoom.x); zoom.h = Math.min(h, info.height - zoom.y);
-  $('zoom').setAttribute('aria-pressed', 'true');
-  note('Developing actual pixels…');
-  ask();
+function sharpen() {
+  if (!info || saving || touches.size || moving) return;
+  if (shown !== JSON.stringify(look)) return; // the preview comes first and calls again
+  const w = wanted(), last = layers.at(-1);
+  if (last && same(last.box, w.box) && same(last.size, w.size) && isSharp(plainLayer, w)) return;
+  const make = () => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = w.size; return { ...w, id: viewId, canvas, done: false }; };
+  viewId++;
+  // The previous sharp part stays underneath until the new one is complete.
+  layers = [...layers.filter((l) => l.done).slice(-1), make()];
+  const before = !isSharp(plainLayer, w);
+  if (before) plainLayer = make();
+  worker.postMessage({ type: 'view', id: viewId, look: { ...look }, before, ...w });
 }
-function leaveZoom() {
-  const back = !!zoom;
-  zoom = null; offset = [0, 0];
-  detail?.image.close(); detail?.before.close();
-  detail = null;
-  $('zoom').setAttribute('aria-pressed', 'false');
-  if (back && info) { note(''); draw(); ask(); }
+function dropSharp(all) {
+  for (const l of layers) l.canvas.width = 0; // hands the memory back at once
+  layers = [];
+  if (all && plainLayer) { plainLayer.canvas.width = 0; plainLayer = null; }
 }
-$('zoom').onclick = () => (zoom ? leaveZoom() : zoomTo([0.5, 0.5]));
 
-let lastTap = 0;
+new ResizeObserver(() => {
+  const b = $('stage').getBoundingClientRect(), r = devicePixelRatio;
+  screen = [Math.max(1, Math.round(b.width * r)), Math.max(1, Math.round(b.height * r))];
+  if (info) { setView(view.fit ? 0 : view.s, view.x, view.y); paint(); }
+}).observe($('stage'));
+
+$('zoom').onclick = () => glide($('zoom').getAttribute('aria-pressed') === 'true' ? fitScale() : 1, [screen[0] / 2, screen[1] / 2]);
+
+// ---- fingers --------------------------------------------------------------------
+
+const touches = new Map();
+let grip = null, tap = null, lastTap = null;
+const spot = (e) => { const b = $('stage').getBoundingClientRect(), r = devicePixelRatio; return [(e.clientX - b.left) * r, (e.clientY - b.top) * r]; };
+/** Remember which photo point the fingers hold, whenever their number changes. */
+function regrip() {
+  const p = [...touches.values()].slice(0, 2);
+  if (!p.length) { grip = null; return; }
+  const mid = p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2] : p[0];
+  grip = { photo: toPhoto(...mid), s: view.s, d: p.length > 1 ? Math.max(1, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])) : 0 };
+}
 $('stage').onpointerdown = (e) => {
-  if (!info || drag) return;
-  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  if (!info || e.target.closest('#note') || e.button) return;
+  cancelAnimationFrame(moving);
+  moving = 0;
   $('stage').setPointerCapture(e.pointerId);
+  touches.set(e.pointerId, spot(e));
+  tap = touches.size === 1 ? { at: spot(e), t: e.timeStamp } : null;
+  regrip();
 };
 $('stage').onpointermove = (e) => {
-  if (drag?.id !== e.pointerId) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.hypot(dx, dy) > 8) drag.moved = true;
-  if (zoom && drag.moved) { offset = [dx, dy]; $('photo').style.transform = `translate(${dx}px, ${dy}px)`; }
+  if (!touches.has(e.pointerId) || !info) return;
+  touches.set(e.pointerId, spot(e));
+  const r = devicePixelRatio;
+  if (tap) {
+    if (Math.hypot(spot(e)[0] - tap.at[0], spot(e)[1] - tap.at[1]) < 8 * r) return;
+    tap = null;
+    regrip(); // no jump by the distance it took to notice
+  }
+  const p = [...touches.values()].slice(0, 2);
+  if (grip.d && p.length > 1) zoomAbout(grip.s * Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) / grip.d, grip.photo, [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2]);
+  else zoomAbout(view.s, grip.photo, p[0]);
 };
 $('stage').onpointerup = $('stage').onpointercancel = (e) => {
-  if (drag?.id !== e.pointerId) return;
-  const { moved } = drag;
-  drag = null;
-  if (moved) {
-    lastTap = 0;
-    if (zoom) { const b = $('stage').getBoundingClientRect(); zoomTo(locate(b.left + b.width / 2, b.top + b.height / 2)); }
-  } else if (e.type === 'pointerup' && e.timeStamp - lastTap < 350) {
-    lastTap = 0;
-    if (zoom) leaveZoom(); else zoomTo(locate(e.clientX, e.clientY));
-  } else {
-    lastTap = e.timeStamp;
-    if (zoom) { offset = [0, 0]; draw(); } // a result may have arrived meanwhile
-  }
+  if (!touches.delete(e.pointerId)) return;
+  regrip();
+  if (!touches.size) sharpenSoon();
+  if (!tap || e.type === 'pointercancel' || e.timeStamp - tap.t > 350) { lastTap = null; return; }
+  const { at } = tap, near = lastTap && e.timeStamp - lastTap.t < 350 && Math.hypot(at[0] - lastTap.at[0], at[1] - lastTap.at[1]) < 40 * devicePixelRatio;
+  tap = null;
+  if (near) { lastTap = null; glide(view.fit ? Math.max(1, fitScale() * 1.01) : fitScale(), at); } else lastTap = { at, t: e.timeStamp };
 };
+// Safari ignores maximum-scale; these keep the page itself from zooming.
+for (const n of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(n, (e) => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('dblclick', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
 
 // Hold to compare.
-const hold = (v) => { if (holding !== v) { holding = v; $('compare').textContent = v ? 'Before' : 'Hold to compare'; draw(); } };
+const hold = (v) => { if (holding !== v) { holding = v; $('compare').classList.toggle('held', v); draw(); } };
 $('compare').onpointerdown = (e) => { $('compare').setPointerCapture(e.pointerId); hold(true); };
 $('compare').onpointerup = $('compare').onpointercancel = () => hold(false);
 $('compare').onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') hold(true); };
@@ -214,6 +341,7 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.
 const stocks = await catalogue().catch((e) => { note(`${e.message}. Reload to try again.`, { bad: true }); throw e; });
 const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
 const filmName = (f) => short(stocks.films[f].name);
+const paperName = (p) => short(stocks.papers[p].name);
 const maker = (n) => n.split(' ')[0];
 
 function strip(id, list, detailText) {
@@ -238,11 +366,14 @@ $('tabs').replaceChildren(...TABS.map(([k, name]) => {
   return b;
 }));
 
+// Every hint is laid out all the time, one over the other: the longest decides
+// the height, so the photo above keeps its size whichever slider is open.
+$('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = k; h.textContent = s.hint; return h; }));
+
 const matches = () => ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
 function refresh() {
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === tab);
-  $('film').hidden = tab !== 'film';
-  $('paper').hidden = tab !== 'paper';
+  for (const id of ['film', 'paper', 'presets']) $(id).classList.toggle('off', tab !== id);
   for (const id of ['film', 'paper']) for (const b of $(id).children) b.setAttribute('aria-checked', b.dataset.value === look[id]);
   // The paper made for this film comes first, the rest keep their order.
   const order = Object.keys(stocks.papers), best = stocks.films[look.film].paper;
@@ -253,7 +384,7 @@ function refresh() {
     b.lastChild.textContent = `${maker(p.name)}${p.film ? ' cinema print' : ''}${b.dataset.value === best ? ' · suggested' : ''}`;
   }
   const s = SLIDERS[tab];
-  $('slide').hidden = !s;
+  $('slide').classList.toggle('off', !s);
   if (s) {
     const n = s.from(look[tab]);
     Object.assign($('range'), { min: s.min, max: s.max, step: s.step });
@@ -261,13 +392,16 @@ function refresh() {
     $('range').setAttribute('aria-label', s.name);
     $('range').setAttribute('aria-valuetext', s.show(n));
     $('value').textContent = s.show(n);
-    $('hint').textContent = s.hint;
+    for (const h of $('hint').children) h.classList.toggle('off', h.dataset.tab !== tab);
     $('reset').style.visibility = look[tab] === DEFAULT[tab] ? 'hidden' : '';
   }
-  $('match').textContent = matches() ? 'Matches spektrafilm' : 'Adjusted';
+  $('match').hidden = !info || !matches();
+  $('recipe').textContent = `${filmName(look.film)} · ${paperName(look.paper)} · ${third(Math.round(look.ev * 3))}`;
+  drawPresets();
 }
 function change(c) {
   Object.assign(look, c);
+  viewId++; // whatever is still arriving belongs to the old settings
   refresh();
   ask();
 }
@@ -276,6 +410,65 @@ $('range').oninput = () => {
   if (v !== look[tab]) change({ [tab]: v });
 };
 $('reset').onclick = () => change({ [tab]: DEFAULT[tab] });
+
+// ---- presets ------------------------------------------------------------------------
+
+const KEEP = 'pocket-darkroom-presets', PARTS = ['film', 'paper', 'ev', 'grain', 'halation'];
+let presets = [];
+try {
+  // Skip anything this version does not know, rather than fail on it.
+  presets = JSON.parse(localStorage.getItem(KEEP) ?? '[]').filter((p) => p?.name && stocks.films[p.look?.film] && stocks.papers[p.look.paper] && PARTS.slice(2).every((k) => Number.isFinite(p.look[k])));
+} catch { /* storage off or damaged */ }
+function keepPresets() {
+  try { localStorage.setItem(KEEP, JSON.stringify(presets)); } catch { note('The iPhone did not store the preset. Is Safari in private mode?', { bad: true }); }
+  drawPresets();
+}
+const describeLook = (l) => [filmName(l.film), third(Math.round(l.ev * 3)), l.grain !== 1 && `grain ${percent(l.grain)}`, l.halation !== 1 && `halation ${percent(l.halation)}`].filter(Boolean).join(', ');
+function drawPresets() {
+  const button = (text, cls, act) => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.onclick = act; return b; };
+  const at = $('presets').scrollLeft;
+  $('presets').replaceChildren(button('Save current look', 'plain', naming), ...presets.map((p) => {
+    const b = button(p.name, '', () => change({ ...p.look })), s = document.createElement('small');
+    s.textContent = describeLook(p.look);
+    b.append(s);
+    b.setAttribute('aria-pressed', String(PARTS.every((k) => p.look[k] === look[k])));
+    return b;
+  }), ...(presets.length ? [button('Edit', 'plain', editing)] : []));
+  $('presets').scrollLeft = at;
+}
+function naming() {
+  $('naming-text').textContent = `${filmName(look.film)} on ${paperName(look.paper)}, ${third(Math.round(look.ev * 3))}, grain ${percent(look.grain)}, halation ${percent(look.halation)}`;
+  $('name').value = '';
+  $('name').placeholder = `${filmName(look.film)} on ${paperName(look.paper)}`;
+  $('naming').showModal();
+}
+$('naming-form').onsubmit = () => {
+  const name = $('name').value.trim() || $('name').placeholder, saved = { name, look: Object.fromEntries(PARTS.map((k) => [k, look[k]])) };
+  const old = presets.findIndex((p) => p.name === name);
+  if (old >= 0) presets[old] = saved; else presets.push(saved); // same name: replace it
+  keepPresets();
+  $('presets').lastElementChild.scrollIntoView({ inline: 'end', block: 'nearest' });
+};
+$('naming-close').onclick = () => $('naming').close();
+function editing() {
+  $('rows').replaceChildren(...presets.map((p) => {
+    const row = document.createElement('div'), name = document.createElement('input'), del = document.createElement('button');
+    row.className = 'item';
+    Object.assign(name, { type: 'text', value: p.name, maxLength: 40, autocomplete: 'off', enterKeyHint: 'done' });
+    name.setAttribute('aria-label', 'Preset name');
+    name.onchange = () => { p.name = name.value.trim() || p.name; name.value = p.name; keepPresets(); };
+    name.onkeydown = (e) => { if (e.key === 'Enter') name.blur(); };
+    del.textContent = 'Delete';
+    del.setAttribute('aria-label', `Delete ${p.name}`);
+    del.onclick = () => {
+      if (del.dataset.sure) { presets = presets.filter((q) => q !== p); keepPresets(); row.remove(); if (!presets.length) $('editing').close(); } else { del.dataset.sure = 'yes'; del.textContent = 'Really delete?'; }
+    };
+    row.append(name, del);
+    return row;
+  }));
+  $('editing').showModal();
+}
+$('editing-close').onclick = () => $('editing').close();
 
 $('file').onchange = () => {
   const f = $('file').files[0];
@@ -286,10 +479,12 @@ $('file').onchange = () => {
   retried = false;
   look = { ...look, ev: 0 };
   refresh();
-  leaveZoom();
+  viewId++;
   note('Reading photo', { bar: 0 });
   worker.postMessage({ type: 'open', file });
 };
+
+const dimensions = () => upright().join(' × ');
 
 // ---- saving -------------------------------------------------------------------
 
@@ -299,7 +494,7 @@ const link = (f) => { if (url) URL.revokeObjectURL(url); url = f && URL.createOb
 $('save').onclick = () => {
   if (!info) return;
   $('sheet-title').textContent = 'Save photo';
-  $('sheet-text').textContent = `${filmName(look.film)} on ${short(stocks.papers[look.paper].name)}, ${info.width} × ${info.height} pixels. TIFF is lossless and about ${Math.round(info.width * info.height * 3 / 1e6)} MB.`;
+  $('sheet-text').textContent = `${filmName(look.film)} on ${paperName(look.paper)}, ${dimensions()} pixels. TIFF is lossless and about ${Math.round(info.width * info.height * 3 / 1e6)} MB.`;
   $('formats').hidden = false;
   for (const id of ['share', 'download', 'sheet-bar']) $(id).hidden = true;
   $('close').textContent = 'Cancel';
@@ -307,7 +502,7 @@ $('save').onclick = () => {
 };
 const start = (format) => () => {
   saving = true;
-  marker(`${info.width} × ${info.height} ${format}`);
+  marker(`${dimensions()} ${format}`);
   $('sheet-title').textContent = 'Developing full size';
   $('sheet-text').textContent = 'Keep the app open.';
   $('formats').hidden = true;
@@ -331,13 +526,15 @@ $('share').onclick = async () => {
 $('close').onclick = () => $('sheet').close();
 $('sheet').onclose = () => {
   if (saving) { saving = false; worker.postMessage({ type: 'cancel' }); }
+  sharpenSoon();
   result = null;
 };
 
 // ---- about, offline, updates -----------------------------------------------------
 
 function describe() {
-  const rows = [[info.model, info.kind, info.compression].filter(Boolean).join(', '), ...(info.notes ?? [])];
+  const used = memory && `Memory used at most: ${Math.round((memory.gpu + memory.wasm + memory.js) / 1e6)} MB, as far as the app can count`;
+  const rows = [[info.model, info.kind, info.compression].filter(Boolean).join(', '), ...(info.taken?.[0] ? [`Taken ${info.taken[0].replace(':', '-').replace(':', '-')}`] : []), ...(used ? [used] : []), ...(info.notes ?? [])];
   $('photo-info').replaceChildren(...rows.map((t) => Object.assign(document.createElement('p'), { textContent: t, className: 'dim' })));
 }
 $('about').onclick = () => $('info').showModal();
@@ -380,4 +577,5 @@ try {
   marker(null);
 } catch { /* storage off */ }
 if ($('file').files.length) $('file').onchange(); // chosen while the app was still loading
-window.app = { get look() { return look; }, get info() { return info; }, get zoom() { return zoom; }, get settled() { return !!info && shown === JSON.stringify([look, zoom]); } }; // for the tests
+window.app = { get look() { return look; }, get info() { return info; }, get settled() { return settled(); }, get view() { return { ...view, screen, box: info && visible(), matrix: info && matrix() }; },
+  get memory() { return memory; }, get presets() { return presets; } }; // for the tests

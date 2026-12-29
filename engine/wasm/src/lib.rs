@@ -377,8 +377,9 @@ pub struct JpegWriter(jpeg::Jpeg);
 #[wasm_bindgen]
 impl JpegWriter {
     #[wasm_bindgen(constructor)]
-    pub fn new(width: usize, height: usize, quality: u32, orientation: u16) -> Result<JpegWriter, JsError> {
-        jpeg::Jpeg::new(width, height, quality, orientation).map(JpegWriter).map_err(js_err)
+    pub fn new(width: usize, height: usize, quality: u32, orientation: u16, taken: Vec<String>) -> Result<JpegWriter, JsError> {
+        let taken = taken.try_into().unwrap_or_default();
+        jpeg::Jpeg::new(width, height, quality, orientation, &taken).map(JpegWriter).map_err(js_err)
     }
     pub fn push(&mut self, rgb: &[u8]) -> Result<(), JsError> {
         self.0.push(rgb).map_err(js_err)

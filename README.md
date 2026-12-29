@@ -47,8 +47,8 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     node tests/tables.test.mjs
     python tests/make_dngs.py DNG && node tests/dng.test.mjs DNG
     node tests/page.test.mjs SHOTS DNG/proraw_jxl.dng        # speed test page
-    node tests/app.test.mjs SHOTS DNG/proraw_jxl.dng         # the app
-    python tests/files.py SHOTS                              # the files it saved
+    node tests/app.test.mjs SHOTS DNG/portrait.dng           # the app
+    python tests/files.py SHOTS exif                         # the files it saved
 
 ## Known differences from the Python reference
 

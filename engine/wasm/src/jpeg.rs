@@ -88,6 +88,52 @@ fn dct8(v: &mut [[f32; 8]; 8]) {
     }
 }
 
+/// Big-endian TIFF block: orientation, sRGB and, when known, the capture
+/// time with its UTC offset and sub-seconds. No camera and no location.
+fn exif(orientation: u16, taken: &[String; 3]) -> Vec<u8> {
+    let text = |t: u16, s: &str| (t, 2u16, s.len() as u32 + 1, [s.as_bytes(), b"\0"].concat());
+    let short = |t: u16, v: u16| (t, 3u16, 1u32, v.to_be_bytes().to_vec());
+    let mut sub = vec![(0x9000, 7, 4, b"0232".to_vec())];
+    let [date, zone, frac] = taken;
+    if !date.is_empty() {
+        sub.extend([text(0x9003, date), text(0x9004, date)]);
+        if !zone.is_empty() {
+            sub.extend([text(0x9011, zone), text(0x9012, zone)]);
+        }
+        if !frac.is_empty() {
+            sub.extend([text(0x9291, frac), text(0x9292, frac)]);
+        }
+    }
+    sub.push(short(0xA001, 1));
+    let mut o = b"MM\0*\0\0\0\x08".to_vec();
+    let mut ifd = |tags: &[(u16, u16, u32, Vec<u8>)]| {
+        let mut at = o.len() + 2 + tags.len() * 12 + 4;
+        let mut data = vec![];
+        o.extend((tags.len() as u16).to_be_bytes());
+        for (t, ty, n, v) in tags {
+            o.extend(t.to_be_bytes());
+            o.extend(ty.to_be_bytes());
+            o.extend(n.to_be_bytes());
+            if v.len() <= 4 {
+                o.extend(v);
+                o.resize(o.len() + 4 - v.len(), 0);
+            } else {
+                o.extend((at as u32).to_be_bytes());
+                let pad = v.len() % 2;
+                at += v.len() + pad;
+                data.extend(v);
+                data.resize(data.len() + pad, 0);
+            }
+        }
+        o.extend([0; 4]);
+        o.extend(data);
+    };
+    let first = [short(0x112, orientation), (0x8769, 4, 1, (8u32 + 2 + 24 + 4).to_be_bytes().to_vec())];
+    ifd(&first);
+    ifd(&sub);
+    o
+}
+
 pub struct Jpeg {
     w: usize,
     h: usize,
@@ -104,7 +150,7 @@ pub struct Jpeg {
 }
 
 impl Jpeg {
-    pub fn new(w: usize, h: usize, quality: u32, orientation: u16) -> Result<Self, String> {
+    pub fn new(w: usize, h: usize, quality: u32, orientation: u16, taken: &[String; 3]) -> Result<Self, String> {
         if w == 0 || h == 0 || w > 65500 || h > 65500 {
             return Err("size not possible in a JPEG".into());
         }
@@ -120,12 +166,7 @@ impl Jpeg {
             o.extend(body);
         };
         seg(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0");
-        // EXIF: orientation, and ColorSpace = sRGB in the Exif IFD.
-        let mut e = b"Exif\0\0MM\0*\0\0\0\x08\0\x02".to_vec();
-        e.extend(b"\x01\x12\0\x03\0\0\0\x01");
-        e.extend(orientation.to_be_bytes());
-        e.extend(b"\0\0\x87\x69\0\x04\0\0\0\x01\0\0\0\x26\0\0\0\0\0\x01\xA0\x01\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0");
-        seg(0xE1, &e);
+        seg(0xE1, &[b"Exif\0\0", &exif(orientation, taken)[..]].concat());
         for (i, t) in quant.iter().enumerate() {
             let mut b = vec![i as u8];
             b.extend(ZIGZAG.iter().map(|&z| t[z as usize]));

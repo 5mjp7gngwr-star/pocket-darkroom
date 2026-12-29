@@ -81,7 +81,11 @@ def write(path, raw, comp, tile, bps, black, white, encode, cfa=None, extra=(), 
     r.update(dict(extra))
     sub = ifd(r)
     pv = len(f); f.extend(bytes(16 * 12 * 3))
-    root = ifd({254: L(1), 256: L(16), 257: L(12), 258: S(8, 8, 8), 259: S(1), 262: S(2), 273: L(pv), 274: S(orientation), 277: S(3),
+    T = lambda s: (2, len(s) + 1, s.encode() + b"\0")
+    # With a camera and a place, to see that only the time is passed on.
+    exif = ifd({33434: (5, 1, rat([.01])), 36867: T("2024:07:09 18:05:06"), 36881: T("+02:00"), 37521: T("123"), 42036: T("Secret Lens")})
+    gps = ifd({1: T("N"), 2: (5, 3, rat([48, 51, 29]))})
+    root = ifd({34665: L(exif), 34853: L(gps), 254: L(1), 256: L(16), 257: L(12), 258: S(8, 8, 8), 259: S(1), 262: S(2), 273: L(pv), 274: S(orientation), 277: S(3),
                 278: L(12), 279: L(576), 330: L(sub), 50706: (1, 4, bytes([1, 6, 0, 0])), 50708: (2, 11, b"Test Phone\0"),
                 50721: (10, 9, srat(CM)), 50964: (10, 9, srat(FM)), 50728: (5, 3, rat(NEUTRAL)), 50778: S(21), 50730: (10, 1, srat([.5]))})
     struct.pack_into("<I", f, 4, root)
@@ -122,5 +126,8 @@ def pack12(t):
     b = np.unpackbits(t.astype(">u2").view(np.uint8).reshape(*t.shape, 2), axis=-1)[..., 4:]
     return np.packbits(b.reshape(t.shape[0], -1), axis=-1).tobytes()
 save("bayer_packed12", 1.5e-2, ideal(bal), raw=cfa, comp=1, tile=256, bps=12, black=528, white=4095, encode=pack12, cfa=(0, 1, 1, 2))
+# For the app: portrait, stored sideways like an iPhone does, larger than the preview.
+write(out / "portrait.dng", raw=np.pad(rgb, ((0, 612), (0, 816), (0, 0)), "reflect"), comp=7, tile=504, bps=12, black=528, white=4095,
+      orientation=6, encode=lambda t: ljpeg(t, 3, 1))
 (out / "truth.json").write_text(json.dumps(truth))
 print(list(truth))

@@ -10,8 +10,8 @@ import { Writer } from './output.js';
 const PREVIEW = 1440; // long edge in pixels
 const post = (type, data = {}, transfer = []) => self.postMessage({ type, ...data }, transfer);
 
-let engine, loaded, photo = null, look = null;
-let want = {}, busy = false, saveId = 0;
+let engine, loaded, photo = null;
+let want = {}, busy = false, saveId = 0, viewId = 0;
 
 const ready = Promise.all([lab.load(), Engine.create('.')]).then(([, e]) => { engine = e; });
 ready.then(() => post('ready'), fail);
@@ -75,22 +75,60 @@ async function preview(l) {
   const s = photo.small, src = lab.arraySource(s.width, s.height, s.data);
   let image;
   const r = await engine.render(src, { ...settings(l), core: PREVIEW }, async (t) => { image = await toBitmap(t.data, t.w, t.h); });
-  post('preview', { image, look: l, note: r.note }, [image]);
+  used(r, s.data.byteLength);
+  post('preview', { image, look: l }, [image]);
 }
 
-/** A part of the photo at full size, exactly as it will be saved. */
-async function detail(l, box) {
-  await useStocks(l.film, l.paper);
-  const { source } = photo, { x, y, w, h } = box;
-  const canvas = new OffscreenCanvas(w, h), c = canvas.getContext('2d');
-  await engine.render(source, { ...settings(l), core: 1024, window: box }, async (t) => {
-    const b = await toBitmap(t.data, t.w, t.h);
-    c.drawImage(b, t.x - x, t.y - y);
-    b.close();
-  });
-  const image = canvas.transferToImageBitmap();
-  const before = await toBitmap(plain(source.region(x, y, w, h), w, h), w, h);
-  post('detail', { image, before, box, look: l }, [image, before]);
+/** Highest memory use so far, as far as it can be counted. */
+const memory = { gpu: 0, wasm: 0, js: 0 };
+function used(r, js) {
+  memory.gpu = Math.max(memory.gpu, r?.gpuPeak ?? 0);
+  memory.wasm = lab.wasmBytes();
+  memory.js = Math.max(memory.js, js + (photo?.small.data.byteLength ?? 0));
+}
+
+/** Send one tile of a view, shrunk when the view is smaller than the photo.
+ *  Whole-pixel edges on the way out leave no hairlines between tiles. */
+async function sendTile(v, t, data, before) {
+  const { box, size } = v, kx = size[0] / box.w, ky = size[1] / box.h;
+  const x = Math.round((t.x - box.x) * kx), y = Math.round((t.y - box.y) * ky);
+  const w = Math.round((t.x + t.w - box.x) * kx) - x, h = Math.round((t.y + t.h - box.y) * ky) - y;
+  if (w < 1 || h < 1) return;
+  let image = await toBitmap(data, t.w, t.h);
+  if (w !== t.w || h !== t.h) {
+    const c = new OffscreenCanvas(w, h), g = c.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(image, 0, 0, w, h);
+    image.close();
+    image = c.transferToImageBitmap();
+  }
+  post('tile', { id: v.id, x, y, image, before }, [image]);
+}
+const STALE = new Error('overtaken');
+const fresh = (v) => { if (v.id !== viewId) throw STALE; };
+
+/** The visible part of the photo at full size, exactly as it will be saved. */
+async function detail(v) {
+  const { source } = photo, { box, look: l } = v, core = 1024;
+  try {
+    await useStocks(l.film, l.paper);
+    fresh(v);
+    const r = await engine.render(source, { ...settings(l), core, window: box }, async (t) => { fresh(v); await sendTile(v, t, t.data, false); });
+    used(r, Math.min(source.width, r.core + 2 * r.margin) * Math.min(source.height, r.core + 2 * r.margin) * 12 + r.core ** 2 * 4);
+    post('sharp', { id: v.id, before: false });
+    if (v.before) {
+      for (let y = box.y; y < box.y + box.h; y += core) for (let x = box.x; x < box.x + box.w; x += core) {
+        await new Promise((k) => setTimeout(k)); // let a newer view in
+        fresh(v);
+        const w = Math.min(core, box.x + box.w - x), h = Math.min(core, box.y + box.h - y);
+        await sendTile(v, { x, y, w, h }, plain(source.region(x, y, w, h), w, h), true);
+      }
+      post('sharp', { id: v.id, before: true });
+    }
+    post('memory', { ...memory });
+  } catch (e) {
+    if (e !== STALE) throw e;
+  }
 }
 
 async function save({ id, look: l, format }) {
@@ -98,17 +136,19 @@ async function save({ id, look: l, format }) {
   const stop = () => { if (id !== saveId) throw new Error('cancelled'); };
   await useStocks(l.film, l.paper);
   const { source } = photo, { width: W, height: H } = source, core = 1024;
-  const out = new Writer(format, W, H, core, source.info.orientation ?? 1);
+  const out = new Writer(format, W, H, core, source.info);
   const total = Math.ceil(W / core) * Math.ceil(H / core);
   let done = 0;
   try {
     post('progress', { text: 'Developing full size', value: 0 });
-    await engine.render(source, { ...settings(l), core }, async (t) => {
+    const r = await engine.render(source, { ...settings(l), core }, async (t) => {
       stop();
       out.add(t);
       post('progress', { text: 'Developing full size', value: ++done / total });
     });
     stop();
+    used(r, out.peak);
+    post('memory', { ...memory });
     post('saved', { file: out.finish(), format, look: l });
   } catch (e) {
     if (id === saveId) throw e;
@@ -126,12 +166,9 @@ async function pump() {
     for (;;) {
       if (want.open) { const f = want.open; want = {}; await open(f); }
       else if (want.save) { const s = want.save; want.save = null; if (photo) await save(s); }
-      else if (want.look && photo) {
-        look = want.look;
-        const box = want.box;
-        want.look = null;
-        await (box ? detail(look, box) : preview(look));
-      } else break;
+      else if (want.look && photo) { const l = want.look; want.look = null; await preview(l); }
+      else if (want.view && photo) { const v = want.view; want.view = null; await detail(v); }
+      else break;
     }
   } catch (e) {
     want = {};
@@ -141,8 +178,10 @@ async function pump() {
 }
 
 self.onmessage = ({ data: d }) => {
-  if (d.type === 'open') { saveId++; want.open = d.file; }
-  else if (d.type === 'look') { want.look = d.look; want.box = d.box; }
+  if (d.type === 'open') { saveId++; viewId = -1; want.open = d.file; }
+  else if (d.type === 'look') { want.look = d.look; want.view = null; viewId = -1; }
+  else if (d.type === 'whole') { want.view = null; viewId = -1; }
+  else if (d.type === 'view') { want.view = d; viewId = d.id; }
   else if (d.type === 'save') want.save = { ...d, id: ++saveId };
   else if (d.type === 'cancel') { saveId++; if (want.save) { want.save = null; post('cancelled'); } }
   else if (d.type === 'prepare') { prepare(d.film).catch(() => {}); return; }

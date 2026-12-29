@@ -142,6 +142,9 @@ pub struct Dng<S: Source> {
     pub height: usize,
     pub orientation: u32,
     pub model: String,
+    /// Capture time as EXIF writes it, its UTC offset and sub-seconds; empty
+    /// when unknown. Nothing else from the EXIF data is kept.
+    pub taken: [String; 3],
     pub baseline_ev: f64,
     pub kelvin: f64,
     neutral: [f64; 3],
@@ -216,6 +219,23 @@ impl<S: Source> Dng<S> {
             .max_by_key(|i| area(i))
             .ok_or("no full-size CFA or LinearRaw image in this DNG")?;
         let root = &ifds[0];
+        // A damaged EXIF block must not stop the photo from opening.
+        let exif = root.u(34665).and_then(|o| Ifd::read(&src, le, o).ok()).map(|(i, _)| i);
+        let date = |s: String| -> Option<String> {
+            let shape = |(i, c): (usize, u8)| if matches!(i, 4 | 7 | 13 | 16) { c == b':' } else if i == 10 { c == b' ' } else { c.is_ascii_digit() };
+            (s.len() == 19 && s.bytes().enumerate().all(shape) && !s.starts_with("0000")).then_some(s)
+        };
+        let taken = exif
+            .as_ref()
+            .and_then(|e| {
+                let zone = e.text(36881);
+                let zone = if zone.len() == 6 && zone.starts_with(['+', '-']) { zone } else { String::new() };
+                let sub = e.text(37521);
+                let sub = if sub.len() < 10 && sub.bytes().all(|c| c.is_ascii_digit()) { sub } else { String::new() };
+                Some([date(e.text(36867))?, zone, sub])
+            })
+            .or_else(|| Some([date(root.text(36867)).or_else(|| date(root.text(306)))?, String::new(), String::new()]))
+            .unwrap_or_default();
         // Colour tags live in IFD0, but some writers put them in the raw IFD.
         let tag = |t: u16| root.f(t).or_else(|| raw.f(t));
 
@@ -332,6 +352,7 @@ impl<S: Source> Dng<S> {
             white, cfa, ox, oy, act: (al, at), width, height,
             orientation: root.u(274).or(raw.u(274)).unwrap_or(1),
             model: { let m = root.text(50708); if m.is_empty() { root.text(272) } else { m } },
+            taken,
             baseline_ev: tag(50730).map_or(0.0, |v| v[0]),
             kelvin, neutral, matrix,
             cache: BTreeMap::new(), clock: 0, cache_budget: 96 << 20, cache_bytes: 0, cache_peak: 0, tiles_decoded: 0,
@@ -345,6 +366,7 @@ impl<S: Source> Dng<S> {
     pub fn info(&self) -> serde_json::Value {
         serde_json::json!({
             "model": self.model, "width": self.width, "height": self.height, "orientation": self.orientation,
+            "taken": self.taken,
             "kind": if self.cfa.is_some() { "Bayer" } else { "LinearRaw" },
             "compression": match self.compression { 1 => "none", 7 => "lossless JPEG", _ => "JPEG XL" },
             "bits": self.bps, "tile": [self.tile_w, self.tile_h], "tiles": self.offsets.len(),

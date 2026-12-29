@@ -21,10 +21,23 @@ psnr = lambda x: 10 * np.log10(255 ** 2 / np.mean((x - a) ** 2))
 buf = io.BytesIO(); t.convert("RGB").save(buf, "JPEG", quality=95, subsampling=0)
 ref = psnr(np.asarray(Image.open(buf)).astype(float)); size = (d / "saved.jpeg").stat().st_size
 check(abs(psnr(b) - ref) < .3 and size < 1.15 * buf.tell(), f"JPEG quality {psnr(b):.1f} dB, Pillow at quality 95 {ref:.1f} dB; size {size / 1e6:.2f} against {buf.tell() / 1e6:.2f} MB")
-c = json.loads((d / "crop.json").read_text()); x, y, w, h = (c["box"][k] for k in "xywh")
+if len(sys.argv) > 2:  # the capture time in the test photo, and nothing about camera or place
+    want = {36867: "2024:07:09 18:05:06", 36881: "+02:00", 37521: "123"}
+    with tifffile.TiffFile(d / "saved.tiff") as f:
+        te, names = f.pages[0].tags["ExifTag"].value, {t.code for t in f.pages[0].tags}
+    je, top = j.getexif().get_ifd(0x8769), set(j.getexif())
+    check(all(je.get(k) == v for k, v in want.items()), f"JPEG keeps the capture time {je.get(36867)} {je.get(36881)}")
+    check((te["DateTimeOriginal"], te["OffsetTimeOriginal"], te["SubsecTimeOriginal"]) == tuple(want.values()), "TIFF keeps the capture time")
+    raw_bytes = (d / "saved.jpeg").read_bytes()[:4000] + (d / "saved.tiff").read_bytes()[-4000:]
+    check(34853 not in top | names and {0x112, 0x8769} == top and b"Secret" not in raw_bytes and b"Test Phone" not in raw_bytes, "no location, lens or camera in either")
+c = json.loads((d / "crop.json").read_text())
 q = np.array(c["data"], float).reshape(c["h"], c["w"], 3)
-want = a[y:y + h, x:x + w]
-want = {1: want, 3: want[::-1, ::-1], 6: np.rot90(want, -1), 8: np.rot90(want, 1)}[c["orientation"]]
+A, B, C, D, E, F = c["matrix"]  # stored pixels to screen; undo it for every screen pixel
+yy, xx = np.mgrid[0:c["h"], 0:c["w"]] + .5
+sx, sy = np.floor(A * (xx - E) + B * (yy - F)).astype(int), np.floor(C * (xx - E) + D * (yy - F)).astype(int)
+on = (sx >= 0) & (sy >= 0) & (sx < a.shape[1]) & (sy < a.shape[0])
+check(on.mean() > .5, f"{100 * on.mean():.0f}% of the screen shows the photo")
+q, want = q[on], a[sy[on], sx[on]]
 e = abs(q - want)
 # Tiles start elsewhere in the two renders, so the last digit of a blur can tip
 # a single grain or an 8-bit rounding. More than a stray value would be a fault.

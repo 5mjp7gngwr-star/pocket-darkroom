@@ -54,7 +54,7 @@ async function run({ file, synthetic, film, paper, options, ev, save, onDevice }
     const zoom = new OffscreenCanvas(D, D), zc = zoom.getContext('2d');
     const total = Math.ceil(W / core) * Math.ceil(H / core);
     let done = 0, js = 0;
-    const out = save && new Writer(save, W, H, core, source.info.orientation ?? 1);
+    const out = save && new Writer(save, W, H, core, source.info);
     const r = await engine.render(source, { ...options, ev: ae + ev }, async (t) => {
       const bmp = await createImageBitmap(new ImageData(t.data, t.w, t.h));
       ctx.drawImage(bmp, t.x * k, t.y * k, t.w * k, t.h * k);

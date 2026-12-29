@@ -17,8 +17,9 @@
 <body>
 <header>
   <button id="about" class="quiet" aria-label="About and credits">About</button>
-  <output id="match" hidden></output>
+  <span id="match" hidden>Matches spektrafilm</span>
   <button id="zoom" class="quiet" aria-pressed="false" hidden>Actual pixels</button>
+  <output id="recipe" aria-label="Film, paper and exposure"></output>
 </header>
 <main id="stage">
   <canvas id="photo" hidden></canvas>
@@ -28,14 +29,16 @@
     <p class="dim">Save a ProRAW or other DNG to Files first: in Photos, Share, then Export Unmodified Original.</p>
   </div>
   <span id="tag" hidden>Before</span>
+  <span id="level" aria-live="polite"></span>
+  <div id="note" role="status" hidden><span id="note-text"></span><progress id="bar" max="1" hidden></progress>
+    <button id="note-act" class="quiet" hidden></button></div>
 </main>
-<div id="note" role="status" hidden><span id="note-text"></span><progress id="bar" max="1" hidden></progress>
-  <button id="note-act" class="quiet" hidden></button></div>
 <section id="controls" hidden>
   <div id="panel">
     <div id="film" class="strip" role="radiogroup" aria-label="Film"></div>
-    <div id="paper" class="strip" role="radiogroup" aria-label="Print paper" hidden></div>
-    <div id="slide" hidden>
+    <div id="paper" class="strip" role="radiogroup" aria-label="Print paper"></div>
+    <div id="presets" class="strip"></div>
+    <div id="slide">
       <div class="row"><output id="value" for="range"></output><button id="reset" class="quiet">Reset</button></div>
       <input type="range" id="range">
       <p id="hint" class="dim"></p>
@@ -60,10 +63,26 @@
   <a id="download" class="button" hidden>Download file</a>
   <button id="close" class="quiet">Cancel</button>
 </dialog>
+<dialog id="naming" aria-label="Save preset">
+  <form method="dialog" id="naming-form">
+    <h2>Save preset</h2>
+    <p id="naming-text" class="dim"></p>
+    <label for="name">Name</label>
+    <input type="text" id="name" maxlength="40" autocomplete="off" enterkeyhint="done">
+    <button class="main" value="save">Save preset</button>
+    <button type="button" id="naming-close" class="quiet">Cancel</button>
+  </form>
+</dialog>
+<dialog id="editing" aria-label="Edit presets">
+  <h2>Presets</h2>
+  <p class="dim">Tap a name to change it.</p>
+  <div id="rows"></div>
+  <button id="editing-close" class="main">Done</button>
+</dialog>
 <dialog id="info" aria-label="About">
   <h2>Pocket Darkroom</h2>
   <p id="offline"></p>
-  <p>Everything happens on this device. Photos are never uploaded, and saved files carry no location or camera data.</p>
+  <p>Everything happens on this device. Photos are never uploaded, and saved files keep the date the photo was taken but no location or camera data. Your presets are stored only on this device.</p>
   <div id="photo-info"></div>
   <h3>Credits</h3>
   <p>Film simulation: <a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> by Andrea Volpato (GPLv3; profile data CC BY-SA 4.0).
