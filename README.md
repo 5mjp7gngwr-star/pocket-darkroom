@@ -3,7 +3,8 @@
 Runs the real [spektrafilm](https://github.com/andreavolpato/spektrafilm) film
 simulation on an iPhone, in Safari, on raw DNG files. Nothing leaves the device.
 
-**Status: phase 2.** `web/` is the app; `web/test.html` is the speed test.
+**Status: phase 2.** `web/` is the app; `web/test.html` is the speed test;
+`web/original/` is Original mode, a test page.
 
 ## How it works
 
@@ -16,9 +17,40 @@ simulation on an iPhone, in Safari, on raw DNG files. Nothing leaves the device.
 | App | `web/index.html`, `app.js`, `app-worker.js`, `sw.js` | Interface, preview, saving, offline use. |
 | Files | `web/output.js`, `engine/wasm/src/jpeg.rs` | Full-size JPEG and TIFF, written strip by strip. |
 | Speed test | `web/test.html`, `test-page.js`, `test-worker.js` | Time per stage, tracked memory, errors. |
+| Original mode | `web/original`, `engine/original` | The Python program itself. See below. |
 
 Memory depends on the tile size, not on the photo. Grain is keyed to each
 pixel's position in the photo, so it is identical whichever tile computes it.
+
+## Original mode
+
+Runs the unmodified Python spektrafilm 0.3.4 in Pyodide: all 20 films, 8 papers
+and 132 settings. Against spektrafilm on a desktop computer, 83 finished photos
+of 0.14 megapixels were identical in every 8-bit pixel with the glare off,
+grain included. Full-size photos were 100% (3 MP) and 99.999% (6 and 12 MP)
+identical, off by 1 of 255 at most. Glare is random in the original too and
+matches in its statistics.
+
+| Size | Python memory, peak | Time on the test computer |
+| --- | --- | --- |
+| 3 MP | 406 MB | 37 s |
+| 6 MP | 628 MB | 87 s |
+| 12 MP | 1038 MB | 171 s |
+
+About 100 MB of program files come on top.
+
+What is replaced, all of it outside spektrafilm's files (`standins.py`, `strips.py`):
+
+- **Numba.** The loops of its five helper modules run as C (`engine/original/helpers.c`).
+  Only the random numbers of `fast_stats` come from another generator.
+- **The order of work.** The original keeps 81 wavelengths for every pixel at
+  once. Here steps that look at single pixels get the photo in strips, and blurs
+  get one colour of the whole photo. There are no overlapping tiles, so no seams.
+- **rawpy, lensfunpy.** The app's DNG decoder is used. No lens corrections.
+- **OpenImageIO, exiv2.** The app's JPEG and TIFF writer is used. No colour profile is embedded.
+- **matplotlib.pyplot.** Left out; it only draws plots.
+
+Not offered: `taps` and `debug.print_timings`, which inspect the program.
 
 ## Open it on an iPhone
 
@@ -37,7 +69,9 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     ./tools/build.sh                        # rebuilds web/pkg
     node tools/bake.mjs                     # rebuilds the film and paper tables
     python3 tools/third_party.py            # refreshes web/THIRD_PARTY.txt
-    python3 tools/precache.py               # last: updates the offline file list
+    ./tools/build_original.sh               # rebuilds web/original/helpers.so
+    python3 -I tools/pack_original.py PYODIDE WHEELS SPEKTRAFILM   # rebuilds web/original/engine
+    python3 tools/precache.py               # last: updates the offline file lists
 
     # needs spektrafilm 0.3.4 (Python 3.13), tifffile, imagecodecs, Playwright
     python tests/reference.py OUT [linear_prophoto.tif]
@@ -49,6 +83,9 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     node tests/page.test.mjs SHOTS DNG/proraw_jxl.dng        # speed test page
     node tests/app.test.mjs SHOTS DNG/portrait.dng           # the app
     python tests/files.py SHOTS exif                         # the files it saved
+    python tests/original.py desktop OUT3 && node tests/original-phone.mjs OUT3 && python tests/original.py compare OUT3
+    node tests/original.test.mjs DNG/proraw_ljpeg_p6.dng SHOTS   # Original mode's page
+    node tests/original-size.mjs PHOTO.dng SHOTS 3 6 12          # its time and memory
 
 ## Known differences from the Python reference
 

@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 export const base = '/pocket-darkroom/';
-const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm', '.css': 'text/css', '.png': 'image/png',
+const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm', '.css': 'text/css', '.png': 'image/png',
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain' };
 export function serve() {
   const missing = [];

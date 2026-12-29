@@ -31,6 +31,15 @@ owners and only identify the stock being simulated.
 
 Modified for Pocket Darkroom in December 2026.
 
+## Original mode
+`original/engine/spektrafilm.zip` is spektrafilm 0.3.4 itself (commit `3bb2c2d`,
+`src/spektrafilm`), every file unmodified: GPLv3, its data CC BY-SA 4.0. It runs
+in Pyodide 314.0.8 (<https://github.com/pyodide/pyodide>, MPL-2.0, unmodified),
+with NumPy, SciPy, scikit-image, Matplotlib, Pillow, colour-science, opt_einsum
+and smaller libraries; their licence texts are in `original/THIRD_PARTY.txt`.
+`original/helpers.so` is a C version, written for this project, of the loops
+spektrafilm compiles with Numba. Its source is `engine/original/helpers.c`.
+
 ## Other libraries
 JPEG XL decoding is by jxl-oxide. The WebAssembly module's Rust dependencies
 and their licence texts are in `THIRD_PARTY.txt`.
