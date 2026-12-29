@@ -28,7 +28,8 @@ Runs the unmodified Python spektrafilm 0.3.4 in Pyodide: all 20 films, 8 papers
 and 132 settings. Against spektrafilm on a desktop computer, 83 finished photos
 of 0.14 megapixels were identical in every 8-bit pixel with the glare off,
 grain included. Full-size photos were 100% (3 MP) and 99.999% (6 and 12 MP)
-identical, off by 1 of 255 at most. Glare is random in the original too and
+identical, off by 1 of 255 at most; at 6 and 12 MP the desktop also worked in
+strips, because the untouched program needs too much memory there. Glare is random in the original too and
 matches in its statistics.
 
 | Size | Python memory, peak | Time on the test computer |
