@@ -64,8 +64,13 @@ def take_buffer(shape):
     return np.empty(shape)
 
 
+def pulse():
+    """Called between steps; api.py sets it to something that raises when the user cancels."""
+
+
 def blur(x, sigma, out=None):
     """fast_gaussian_filter of a 2D array. out may be x itself for a wide blur."""
+    pulse()
     s = float(sigma)
     if out is None:
         out = take_buffer(x.shape)
@@ -230,8 +235,10 @@ def particles(density, shape, rows, highest, n, uniformity, seed, fast):  # laye
     # start: a row of grains (8 bytes each) never reaches seeds not yet used.
     seeds = out.reshape(-1).view(np.int32)[out.size:].reshape(shape)
     for s in rows:
+        pulse()
         seeds[s] = poisson(n / chance(s)[1])
     for s in rows:
+        pulse()
         p, saturation = chance(s)
         out[s] = np.double(binomial(seeds[s].astype(np.int64), p)) * od * saturation
     return out, od
@@ -329,6 +336,7 @@ def process(params, f, sink, tick=lambda *_: None, opened=lambda *_: None):
     def each(name, f, work):
         rows = f.rows()
         for i, s in enumerate(rows):
+            pulse()
             work(s)
             tick(name, (i + 1) / len(rows))
 

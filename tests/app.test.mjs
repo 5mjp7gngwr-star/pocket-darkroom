@@ -90,7 +90,12 @@ if (part('looks')) {
 const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
-check(names.length === 16 && seen.size === 16, `${seen.size} films give ${seen.size} different pictures`);
+check(names.length === 20 && seen.size === 20, `${seen.size} films give ${seen.size} different pictures`);
+await after(() => page.click('#film [data-value=fujifilm_velvia_100]'));
+await tab('paper');
+await shot('4-slide');
+check(await page.isVisible('#no-paper') && await page.isHidden('#paper') && await page.textContent('#recipe') === 'Velvia 100 · Slide · 0 EV', `slide film: the paper tab says that none is used, ${await page.textContent('#recipe')}`);
+await tab('film');
 await after(() => page.click('#film [data-value=kodak_vision3_500t]'));
 await tab('paper');
 await shot('4-paper');
@@ -274,6 +279,7 @@ async function save(format) {
   await page.click('#save');
   if (format === 'jpeg') { await shot('7-save'); check((await page.textContent('#sheet-text')).includes(`${text} pixels`), `the save screen says ${text}`); }
   await page.click(`#${format}`);
+  await page.click('#fast');
   await page.waitForSelector('#share:not([hidden])', { timeout: 200000 });
   if (format === 'jpeg') await shot('8-ready');
   await page.click('#share');
@@ -291,7 +297,7 @@ async function save(format) {
 }
 await save('jpeg');
 await save('tiff');
-await page.click('#save'); await page.click('#jpeg');
+await page.click('#save'); await page.click('#jpeg'); await page.click('#fast');
 await page.waitForTimeout(400);
 await page.click('#close');
 await page.waitForTimeout(1500);

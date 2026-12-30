@@ -8,7 +8,7 @@ owners and only identify the stock being simulated.
 ## spektrafilm by Andrea Volpato
 <https://github.com/andreavolpato/spektrafilm>
 
-- The simulation model. Halation presets, the sublayer grain model and the
+- The simulation model. Halation presets, coupler settings of two slide films, the sublayer grain model and the
   exponential blur mixture were ported from version 0.3.4 (GPLv3).
 - The film and paper profiles in `data/profiles`, copied unmodified, and data
   derived from them. Licensed CC BY-SA 4.0; full terms in

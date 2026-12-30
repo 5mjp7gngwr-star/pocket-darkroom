@@ -38,6 +38,7 @@
   <div id="panel">
     <div id="film" class="strip" role="radiogroup" aria-label="Film"></div>
     <div id="paper" class="strip" role="radiogroup" aria-label="Print paper"></div>
+    <p id="no-paper" class="dim">Slide film is looked at directly, so no paper is used.</p>
     <div id="presets" class="strip"></div>
     <div id="slide">
       <div class="row"><output id="value" for="range"></output><button id="reset" class="quiet">Reset</button></div>
@@ -55,13 +56,20 @@
 <dialog id="sheet" aria-label="Save">
   <h2 id="sheet-title">Save photo</h2>
   <p id="sheet-text"></p>
+  <ul id="sheet-notes" class="dim" hidden></ul>
   <progress id="sheet-bar" max="1" hidden></progress>
   <div id="formats">
-    <button id="jpeg" class="main">Full-size JPEG</button>
-    <button id="tiff">Full-size TIFF</button>
+    <div class="pair" role="radiogroup" aria-label="File type">
+      <button id="jpeg" role="radio" aria-checked="true">JPEG</button>
+      <button id="tiff" role="radio" aria-checked="false">TIFF</button>
+    </div>
+    <button id="fast" class="main two">Save<small>Full size, in seconds</small></button>
+    <button id="original" class="two">Save with Original<small id="original-time"></small></button>
   </div>
+  <button id="begin" class="main" hidden>Start</button>
   <button id="share" class="main" hidden>Share or save to Photos</button>
   <a id="download" class="button" hidden>Download file</a>
+  <button id="details" class="quiet" hidden>Copy details</button>
   <button id="close" class="quiet">Cancel</button>
 </dialog>
 <dialog id="naming" aria-label="Save preset">
@@ -91,7 +99,7 @@
   Rust port: <a href="https://github.com/turbasvin/spektrafilm-rs">spektrafilm-rs</a> by turbasvin (GPLv3).</p>
   <p>This app is GPLv3 and comes with no warranty: <a href="https://github.com/5mjp7gngwr-star/pocket-darkroom/tree/claude/amazing-franklin-tj0y4f">source code</a>,
   <a href="./NOTICE.txt">credits</a>, <a href="./LICENSE">licence</a>, <a href="./data/SPEKTRAFILM_LICENSE.txt">profile licence</a>, <a href="./THIRD_PARTY.txt">libraries</a>.</p>
-  <p><a href="./original/">Original mode: the Python program itself, slow</a></p>
+  <p><a href="./original/">Original page: every setting of the Python program, smaller sizes and reports</a></p>
   <p><a href="./test.html">Speed test page</a></p>
   <button id="info-close" class="main">Done</button>
 </dialog>

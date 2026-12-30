@@ -351,14 +351,16 @@ export class Engine {
     }
     await this.stage('grain');
 
-    // 5. Enlarger and paper.
+    // 5. Enlarger and paper. Slide film has neither: it is looked at directly.
     const wl = c.tables.film_dyes[1] / 4;
-    this.pass('print_spectral', [[n], [wl], c.printNorm, 0, ...c.preflash, 0], [film, T.film_dyes, T.print_light, b1], n);
-    density(b1, 'print_le', 'print_curves', b2, c.printGamma, n);
-    await this.stage('print');
+    if (!c.scan) {
+      this.pass('print_spectral', [[n], [wl], c.printNorm, 0, ...c.preflash, 0], [film, T.film_dyes, T.print_light, b1], n);
+      density(b1, 'print_le', 'print_curves', b2, c.printGamma, n);
+      await this.stage('print');
+    }
 
-    // 6. Scan of the print.
-    this.pass('scan_spectral', [[n], [wl], 0, 0, ...cols(c.xyzToRgb, 1)], [b2, T.print_dyes, T.view_light, b1], n);
+    // 6. Scan of the print, or of the slide.
+    this.pass('scan_spectral', [[n], [wl], 0, 0, ...cols(c.xyzToRgb, 1)], [b2, c.scan ? T.film_dyes : T.print_dyes, T.view_light, b1], n);
     if (P.glareBlur) {
       const q = c.glare;
       this.pass('glare_gen', [[w], [h], [cx], [cy], [W], [q.seed + opt.seed], q.mu, q.sigma], [b3], n);

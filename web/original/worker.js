@@ -48,7 +48,7 @@ function photoReader(file, pixels) {
   let settle;
   const ask = (m) => new Promise((ok, no) => { settle = [ok, no]; w.postMessage(m); });
   w.onmessage = ({ data }) => {
-    if (data.part !== undefined) post('status', { text: `Reading the photo… ${Math.round(data.part * 100)}%` });
+    if (data.part !== undefined) post('status', { text: `Reading the photo… ${Math.round(data.part * 100)}%`, stage: 'Reading the photo', part: data.part });
     else if (data.error) settle[1](new Error(data.error));
     else settle[0](data);
   };
@@ -68,11 +68,25 @@ async function readBack(file, orientation) {
   try { return { view: part(0), zoom: part(3), difference: r.get(6) }; } finally { r.destroy(); }
 }
 
-async function develop({ file, pixels, film, paper, changes, format }) {
+let quit = false;
+/** Throws once the page has deleted its `alive` file; see ../stop.js. */
+function watcher(alive) {
+  const there = () => { try { const x = new XMLHttpRequest(); x.open('GET', alive, false); x.send(); return x.response.length === 1; } catch { return false; } };
+  let last = performance.now();
+  if (!alive || !there()) return () => {}; // cannot be told: carry on to the end
+  return () => {
+    if (performance.now() - last < 100) return;
+    last = performance.now();
+    if (!there()) { quit = true; throw new Error('cancelled'); }
+  };
+}
+
+async function develop({ file, pixels, film, paper, changes, format, alive }) {
+  const pulse = watcher(alive);
   const t0 = performance.now(), before = heap(), reader = photoReader(file, pixels);
   let photo, source;
   try {
-    post('status', { text: 'Reading the photo…' });
+    post('status', { text: 'Reading the photo…', stage: 'Reading the photo', part: 0 });
     source = await reader.open();
     photo = api.Photo(source.height, source.width);
     const N = photo.rows, flat = photo.flat, room = source.width * 3;
@@ -106,16 +120,16 @@ async function develop({ file, pixels, film, paper, changes, format }) {
     peaks[stage] = heap();
     if (performance.now() - shown > 200 || part === 0) {
       shown = performance.now();
-      post('status', { text: part > 0 ? `${stage}… ${Math.round(part * 100)}%` : `${stage}…` });
+      post('status', { text: part > 0 ? `${stage}… ${Math.round(part * 100)}%` : `${stage}…`, stage, part });
     }
   };
   let times;
   try {
-    times = JSON.parse(api.develop(photo, film, paper, JSON.stringify(changes), tick, opened, sink));
+    times = JSON.parse(api.develop(photo, film, paper, JSON.stringify(changes), tick, opened, sink, pulse));
   } finally { photo.destroy(); }
   const saved = writer.finish();
   writer.free();
-  post('status', { text: 'Checking the finished file…' });
+  post('status', { text: 'Checking the finished file…', stage: 'Checking the finished file', part: 0 });
   let pictures = null, fault = '';
   try { pictures = await readBack(saved, source.info.orientation ?? 1); } catch (e) { fault = String(e.message ?? e).trim().split('\n').at(-1); }
   post('done', { pictures, fault, file: saved, width: W, height: H, source: { width: source.width, height: source.height, full: source.full, info: source.info },
@@ -124,11 +138,13 @@ async function develop({ file, pixels, film, paper, changes, format }) {
 }
 
 self.onmessage = async ({ data }) => {
+  if (data.type === 'quit') { quit = true; post('idle'); return; }
   try {
     if (data.type === 'start') await start();
     if (data.type === 'describe') post('settings', { id: data.id, list: JSON.parse(api.describe(data.film, data.paper)) });
     if (data.type === 'develop') await develop(data);
   } catch (e) {
+    if (quit) return;
     const text = String(e.message ?? e).trim(), last = text.split('\n').at(-1);
     const memory = /MemoryError|_ArrayMemoryError|out of memory/i.test(text);
     // Python's memory never shrinks, so begin afresh after running out.

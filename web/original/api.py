@@ -89,12 +89,13 @@ class Photo:
         self.frame[slice(y, y + n)] = self.part[:n]
 
 
-def develop(photo, film, paper, changes, tick, opened, sink):
+def develop(photo, film, paper, changes, tick, opened, sink, pulse=lambda: None):
     """Hands the picture to sink in 8-bit strips, cut to 8 bits the way spektrafilm's own file writer does."""
     frame, photo.frame, photo.part, photo.flat = photo.frame, None, None, None
     params = settings(film, paper, json.loads(changes))
 
     _samples.clear()
+    strips.pulse = pulse
 
     def eight(y, strip):
         rgb = (np.clip(strip, 0, 1) * 255.0).astype(np.uint8)

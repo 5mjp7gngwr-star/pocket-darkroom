@@ -13,6 +13,9 @@ await wasm.default({ module_or_path: read('pkg/pd_engine_bg.wasm') });
 const FILMS = ['kodak_portra_400', 'kodak_portra_160', 'kodak_portra_800', 'kodak_portra_800_push1', 'kodak_portra_800_push2',
   'kodak_gold_200', 'kodak_ultramax_400', 'kodak_ektar_100', 'fujifilm_pro_400h', 'fujifilm_c200', 'fujifilm_xtra_400',
   'kodak_vision3_50d', 'kodak_vision3_250d', 'kodak_vision3_200t', 'kodak_vision3_500t', 'kodak_verita_200d'];
+// Slide films are looked at directly: no paper, no glare. Kept last so that adding
+// one leaves the shared tables of the others as they are.
+const SLIDES = ['kodak_ektachrome_100', 'kodak_kodachrome_64', 'fujifilm_velvia_100', 'fujifilm_provia_100f'];
 const PAPERS = ['kodak_portra_endura', 'kodak_supra_endura', 'kodak_ultra_endura', 'kodak_endura_premier', 'kodak_ektacolor_edge',
   'fujifilm_crystal_archive_typeii', 'kodak_2383', 'kodak_2393'];
 // What each calibration result depends on; anything unexpected stops the bake.
@@ -22,7 +25,7 @@ const PAIR = ['print_light'], PAIR_META = ['printNorm', 'stocks'];
 
 for (const f of ['filters/neutral_print_filters.json', 'luts/spectral_upsampling/irradiance_xy_tc.npy']) wasm.put_file(f, read(`data/${f}`));
 const info = {};
-for (const n of [...FILMS, ...PAPERS]) {
+for (const n of [...FILMS, ...PAPERS, ...SLIDES]) {
   const b = read(`data/profiles/${n}.json`);
   info[n] = JSON.parse(b).info;
   wasm.put_file(`profiles/${n}.json`, b);
@@ -67,7 +70,26 @@ for (const f of FILMS) {
   pack.save(`data/film/${f}.bin`);
   F.tables = pack.json();
 }
+for (const f of SLIDES) {
+  // A paper seen in the same light supplies what the scan needs: light and output colours.
+  const p = PAPERS.find((n) => info[n].viewing_illuminant === info[f].viewing_illuminant);
+  const pack = new Pack(), F = out.films[f] = { name: info[f].name, cine: false, slide: true, paper: null, meta: { glare: null, scan: true } };
+  const c = wasm.calibrate(f, p, 0), cal = JSON.parse(c.json), t = c.tables;
+  c.free();
+  for (const [n, [o, l]] of Object.entries(cal.tables)) {
+    const a = t.slice(o, o + l);
+    if (FILM.includes(n) || n === 'view_light') pack.add(n, a);
+    else if (!PAPER.includes(n) && !PAIR.includes(n) && n !== 'print_le') shared.add(n, a);
+  }
+  delete cal.tables;
+  for (const [k, v] of Object.entries(cal)) {
+    if (FILM_META.includes(k) || k === 'xyzToRgb') F.meta[k] = v;
+    else if (!PAPER_META.includes(k) && !PAIR_META.includes(k)) same(out.common, k, v);
+  }
+  pack.save(`data/film/${f}.bin`);
+  F.tables = pack.json();
+}
 shared.save('data/tables.bin');
 out.tables = shared.json();
 fs.writeFileSync(new URL('data/tables.json', web), JSON.stringify(out));
-console.log(`${FILMS.length} films, ${PAPERS.length} papers, shared ${(shared.at * 4 / 1024).toFixed(0)} KB`);
+console.log(`${FILMS.length} negative and ${SLIDES.length} slide films, ${PAPERS.length} papers, shared ${(shared.at * 4 / 1024).toFixed(0)} KB`);

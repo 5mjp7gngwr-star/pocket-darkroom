@@ -3,8 +3,9 @@
 Runs the real [spektrafilm](https://github.com/andreavolpato/spektrafilm) film
 simulation on an iPhone, in Safari, on raw DNG files. Nothing leaves the device.
 
-**Status: phase 2.** `web/` is the app; `web/test.html` is the speed test;
-`web/original/` is Original mode, a test page.
+`web/` is the app. It saves in seconds with its own engine, or in a minute or two
+with the original Python program. `web/original/` offers all of that program's
+settings and reports; `web/test.html` is the speed test.
 
 ## How it works
 
@@ -18,6 +19,7 @@ simulation on an iPhone, in Safari, on raw DNG files. Nothing leaves the device.
 | Files | `web/output.js`, `engine/wasm/src/jpeg.rs` | Full-size JPEG and TIFF, written strip by strip. |
 | Speed test | `web/test.html`, `test-page.js`, `test-worker.js` | Time per stage, tracked memory, errors. |
 | Original mode | `web/original`, `engine/original` | The Python program itself. See below. |
+| Save with Original | `web/with-original.js` | Runs Original mode from the app: settings, download, progress, time left. |
 
 Memory depends on the tile size, not on the photo. Grain is keyed to each
 pixel's position in the photo, so it is identical whichever tile computes it.
@@ -53,6 +55,26 @@ What is replaced, all of it outside spektrafilm's files (`standins.py`, `strips.
 
 Not offered: `taps` and `debug.print_timings`, which inspect the program.
 
+## Save with Original
+
+The app's controls in the original's own settings. At their defaults nothing is sent.
+
+| App | spektrafilm | Exact? |
+| --- | --- | --- |
+| Film, paper | The same profiles; slide film sets `io.scan_film` | Yes |
+| Exposure | `camera.exposure_compensation_ev`, with `enlarger.print_exposure_compensation` off for prints | Yes |
+| Halation | `film_render.halation.halation_amount` | Yes |
+| Grain off | `film_render.grain.active` off | Yes |
+| Grain strength *g* | `film_render.grain.particle_area_um2` × *g*² | No such setting: grain size stands in, and the app says so |
+
+Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
+areas of 12 pixels, with grain equally strong (1.00 to 1.02 times). Half a level
+of that is rounding: the original cuts to 8 bits, the app rounds.
+
+The app's engine is shut down while Python runs and started again afterwards.
+Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded
+when it is first used, checked against their hashes, and kept.
+
 ## Open it on an iPhone
 
 Needs iOS 26. The built page is in the repository, so no toolchain is needed.
@@ -78,12 +100,15 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     python tests/reference.py OUT [linear_prophoto.tif]
     node tests/compare.mjs OUT && python tests/report.py OUT
     python tests/reference.py OUT2 linear_prophoto.tif more   # other films, papers, sliders
+    python tests/reference.py OUT3 linear_prophoto.tif slides # slide films; the next line for each
     node tests/compare.mjs OUT2 more && python tests/report.py OUT2
     node tests/tables.test.mjs
     python tests/make_dngs.py DNG && node tests/dng.test.mjs DNG
     node tests/page.test.mjs SHOTS DNG/proraw_jxl.dng        # speed test page
     node tests/app.test.mjs SHOTS DNG/portrait.dng           # the app
     python tests/files.py SHOTS exif                         # the files it saved
+    node tests/with-original.test.mjs match OUT4 DNG/proraw_ljpeg_p6.dng && python tests/match.py OUT4
+    node tests/with-original.test.mjs flow SHOTS DNG/portrait.dng    # also: large SHOTS 48MP.dng
     python tests/original.py desktop OUT3 && node tests/original-phone.mjs OUT3 && python tests/original.py compare OUT3
     python tests/original.py preview OUT3                        # its preview, in every orientation
     node tests/original.test.mjs DNG/proraw_ljpeg_p6.dng SHOTS DNG/portrait.dng   # its page
@@ -99,7 +124,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
   `print_exposure_compensation` off). With it on, as in spektrafilm's default,
   the print hides the change. At 0 the two are the same.
 - Grain micro-structure, which only acts on pixels under 0.6 µm, is missing.
-- Colour negative films only. No lens corrections or Apple local tone map
+- Colour negative and slide films only; the original has no others. No lens corrections or Apple local tone map
   from the DNG are applied.
 
 ## Credits and licence

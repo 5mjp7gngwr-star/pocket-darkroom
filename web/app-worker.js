@@ -184,7 +184,13 @@ self.onmessage = ({ data: d }) => {
   else if (d.type === 'view') { want.view = d; viewId = d.id; }
   else if (d.type === 'save') want.save = { ...d, id: ++saveId };
   else if (d.type === 'cancel') { saveId++; if (want.save) { want.save = null; post('cancelled'); } }
-  else if (d.type === 'prepare') { prepare(d.film).catch(() => {}); return; }
+  else if (d.type === 'close') { // Original needs the memory: give it all back
+    want = {};
+    saveId++; viewId = -1;
+    try { engine?.device.destroy(); photo?.source.free(); } catch { /* in use: ending the worker frees it */ }
+    post('closed');
+    return;
+  } else if (d.type === 'prepare') { prepare(d.film).catch(() => {}); return; }
   pump();
 };
 self.addEventListener('unhandledrejection', (e) => fail(e.reason));

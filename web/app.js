@@ -1,5 +1,6 @@
 import { catalogue } from './tables.js';
 import { privateTab } from './private.js';
+import * as original from './with-original.js';
 const $ = (id) => document.getElementById(id);
 
 const DEFAULT = { film: 'kodak_portra_400', paper: 'kodak_portra_endura', ev: 0, grain: 1, halation: 1 };
@@ -86,23 +87,14 @@ const on = {
   saved(d) {
     marker(null);
     saving = false;
-    const ext = d.format === 'tiff' ? 'tif' : 'jpg';
-    result = new File([d.file], `${filmName(d.look.film)} ${stamp()}.${ext}`.replace(/[^\w. ()-]/g, ''), { type: d.file.type });
-    const can = navigator.canShare?.({ files: [result] });
-    $('sheet-title').textContent = 'Ready';
-    $('sheet-text').textContent = `${dimensions()} pixels, ${(result.size / 1e6).toFixed(1)} MB.${can && ext === 'jpg' ? ' In the share sheet, choose Save Image.' : ''}`;
-    $('sheet-bar').hidden = true;
-    $('share').hidden = !can;
-    $('download').hidden = can;
-    if (!can) Object.assign($('download'), { href: link(result), download: result.name });
-    $('close').textContent = 'Done';
+    offer(d.file, d.format, d.look);
   },
   cancelled() { marker(null); },
   error(d) {
     marker(null);
     const was = saving;
     saving = false;
-    if ($('sheet').open) $('sheet').close();
+    if ($('sheet').open && was) $('sheet').close();
     if (d.fatal) {
       spawn();
       // iOS takes the GPU away from apps in the background: pick up once.
@@ -113,6 +105,20 @@ const on = {
     note(`${was ? 'Saving failed: ' : ''}${d.message}`, { bad: true, act: ['Copy details', () => navigator.clipboard.writeText(`${d.message}\n${d.stack}\n${navigator.userAgent}`)] });
   },
 };
+
+/** The finished file is ready: iOS needs another tap for the share sheet. */
+function offer(blob, type, l, by = '', size = upright(), more = '') {
+  const ext = type === 'tiff' ? 'tif' : 'jpg';
+  result = new File([blob], `${filmName(l.film)}${by} ${stamp()}.${ext}`.replace(/[^\w. ()-]/g, ''), { type: blob.type });
+  const can = navigator.canShare?.({ files: [result] });
+  $('sheet-title').textContent = 'Ready';
+  $('sheet-text').textContent = `${size.join(' × ')} pixels, ${(result.size / 1e6).toFixed(1)} MB.${more}${can && ext === 'jpg' ? ' In the share sheet, choose Save Image.' : ''}`;
+  $('sheet-bar').hidden = true;
+  $('share').hidden = !can;
+  $('download').hidden = can;
+  if (!can) Object.assign($('download'), { href: link(result), download: result.name });
+  $('close').textContent = 'Done';
+}
 
 function empty() {
   document.body.classList.add('empty');
@@ -346,6 +352,9 @@ const stocks = await catalogue().catch((e) => { note(`${e.message}. Reload to tr
 const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
 const filmName = (f) => short(stocks.films[f].name);
 const paperName = (p) => short(stocks.papers[p].name);
+const isSlide = (l = look) => !!stocks.films[l.film].slide;
+/** The film, and the paper unless it is slide film, which is looked at directly. */
+const stockNames = (l = look, join = ' on ') => (isSlide(l) ? `${filmName(l.film)}${join === ' on ' ? ' slide' : ' · Slide'}` : `${filmName(l.film)}${join}${paperName(l.paper)}`);
 const maker = (n) => n.split(' ')[0];
 
 function strip(id, list, detailText) {
@@ -359,7 +368,7 @@ function strip(id, list, detailText) {
     return b;
   }));
 }
-strip('film', stocks.films, (f) => `${maker(f.name)}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}`);
+strip('film', stocks.films, (f) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}`);
 strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}`);
 $('tabs').replaceChildren(...TABS.map(([k, name]) => {
   const b = document.createElement('button');
@@ -377,12 +386,13 @@ $('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h =
 const matches = () => ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
 function refresh() {
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === tab);
-  for (const id of ['film', 'paper', 'presets']) $(id).classList.toggle('off', tab !== id);
+  for (const id of ['film', 'paper', 'presets']) $(id).classList.toggle('off', tab !== id || (id === 'paper' && isSlide()));
   for (const id of ['film', 'paper']) for (const b of $(id).children) b.setAttribute('aria-checked', b.dataset.value === look[id]);
   // The paper made for this film comes first, the rest keep their order.
   const order = Object.keys(stocks.papers), best = stocks.films[look.film].paper;
-  order.unshift(...order.splice(order.indexOf(best), 1));
-  if ($('paper').firstChild.dataset.value !== best) $('paper').append(...order.map((k) => $('paper').querySelector(`[data-value=${k}]`)));
+  if (best) order.unshift(...order.splice(order.indexOf(best), 1));
+  $('no-paper').classList.toggle('off', tab !== 'paper' || !!best);
+  if (best && $('paper').firstChild.dataset.value !== best) $('paper').append(...order.map((k) => $('paper').querySelector(`[data-value=${k}]`)));
   for (const b of $('paper').children) {
     const p = stocks.papers[b.dataset.value];
     b.lastChild.textContent = `${maker(p.name)}${p.film ? ' cinema print' : ''}${b.dataset.value === best ? ' · suggested' : ''}`;
@@ -400,7 +410,7 @@ function refresh() {
     $('reset').style.visibility = look[tab] === DEFAULT[tab] ? 'hidden' : '';
   }
   $('match').hidden = !info || !matches();
-  $('recipe').textContent = `${filmName(look.film)} · ${paperName(look.paper)} · ${third(Math.round(look.ev * 3))}`;
+  $('recipe').textContent = `${stockNames(look, ' · ')} · ${third(Math.round(look.ev * 3))}`;
   drawPresets();
 }
 function change(c) {
@@ -441,9 +451,9 @@ function drawPresets() {
   $('presets').scrollLeft = at;
 }
 function naming() {
-  $('naming-text').textContent = `${filmName(look.film)} on ${paperName(look.paper)}, ${third(Math.round(look.ev * 3))}, grain ${percent(look.grain)}, halation ${percent(look.halation)}`;
+  $('naming-text').textContent = `${stockNames()}, ${third(Math.round(look.ev * 3))}, grain ${percent(look.grain)}, halation ${percent(look.halation)}`;
   $('name').value = '';
-  $('name').placeholder = `${filmName(look.film)} on ${paperName(look.paper)}`;
+  $('name').placeholder = stockNames();
   $('naming').showModal();
 }
 $('naming-form').onsubmit = () => {
@@ -482,6 +492,13 @@ $('file').onchange = () => {
   info = null;
   retried = false;
   look = { ...look, ev: 0 };
+  reopening = false;
+  if (resume?.file[0] === f.name && resume.file[1] === f.size) { // pick up where a run with Original was cut off
+    look = { ...resume.look };
+    Object.assign(view, resume.view);
+    reopening = true;
+  }
+  resume = null;
   refresh();
   viewId++;
   note('Reading photo', { bar: 0 });
@@ -493,18 +510,23 @@ const dimensions = () => upright().join(' × ');
 // ---- saving -------------------------------------------------------------------
 
 const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`; };
-let url = null;
+let url = null, format = 'jpeg';
 const link = (f) => { if (url) URL.revokeObjectURL(url); url = f && URL.createObjectURL(f); return url; };
 $('save').onclick = () => {
-  if (!info) return;
+  if (!info || run) return;
   $('sheet-title').textContent = 'Save photo';
-  $('sheet-text').textContent = `${filmName(look.film)} on ${paperName(look.paper)}, ${dimensions()} pixels. TIFF is lossless and about ${Math.round(info.width * info.height * 3 / 1e6)} MB.`;
+  $('sheet-text').textContent = `${stockNames()}, ${dimensions()} pixels. TIFF is lossless and about ${Math.round(info.width * info.height * 3 / 1e6)} MB.`;
   $('formats').hidden = false;
-  for (const id of ['share', 'download', 'sheet-bar']) $(id).hidden = true;
+  for (const id of ['share', 'download', 'sheet-bar', 'sheet-notes', 'begin', 'details']) $(id).hidden = true;
+  const size = originalSize();
+  $('original-time').textContent = `The Python program, ${original.duration(clockFor().total)}${size.smaller ? ', at 12 MP' : ''}`;
   $('close').textContent = 'Cancel';
   $('sheet').showModal();
 };
-const start = (format) => () => {
+const choose = (f) => () => { format = f; for (const id of ['jpeg', 'tiff']) $(id).setAttribute('aria-checked', String(id === f)); };
+$('jpeg').onclick = choose('jpeg');
+$('tiff').onclick = choose('tiff');
+$('fast').onclick = () => {
   saving = true;
   marker(`${dimensions()} ${format}`);
   $('sheet-title').textContent = 'Developing full size';
@@ -514,8 +536,6 @@ const start = (format) => () => {
   $('sheet-bar').value = 0;
   worker.postMessage({ type: 'save', look: { ...look }, format });
 };
-$('jpeg').onclick = start('jpeg');
-$('tiff').onclick = start('tiff');
 // iOS only opens the share sheet from a tap, so it cannot follow by itself.
 $('share').onclick = async () => {
   try {
@@ -527,12 +547,124 @@ $('share').onclick = async () => {
     Object.assign($('download'), { href: link(result), download: result.name, hidden: false });
   }
 };
-$('close').onclick = () => $('sheet').close();
+$('close').onclick = async () => {
+  if (run) {
+    $('sheet-title').textContent = 'Stopping…';
+    $('sheet-text').textContent = 'Python finishes its current step first, so that its memory is free again.';
+    $('sheet-bar').hidden = $('close').disabled = true;
+    await run.stop();
+    $('close').disabled = false;
+  }
+  $('sheet').close();
+};
 $('sheet').onclose = () => {
-  if (saving) { saving = false; worker.postMessage({ type: 'cancel' }); }
+  if (run) run.stop(); else if (saving) { saving = false; worker.postMessage({ type: 'cancel' }); }
   sharpenSoon();
   result = null;
 };
+
+// ---- saving with Original ---------------------------------------------------------
+//
+// The Python program needs most of the memory Safari allows a page, so the
+// engine behind the preview is shut down first and started again afterwards.
+
+let run = null, resume = null; // resume: what a run that was cut off was working on
+const CUT = 'pocket-darkroom-original-save';
+const keepCut = (v) => { try { v ? localStorage.setItem(CUT, JSON.stringify(v)) : localStorage.removeItem(CUT); } catch { /* storage off */ } };
+const MP = (n) => `${n < 995e4 ? Number((n / 1e6).toFixed(1)) : Math.floor(n / 1e6)} MP`; // 8064 × 6048 is sold as 48
+/** The size Original works at: upright width and height. */
+function originalSize() {
+  const n = info.width * info.height, k = Math.sqrt(original.LIMIT / n);
+  return n <= original.LIMIT * 1.005 ? { smaller: false, pixels: n, text: dimensions() }
+    : { smaller: true, pixels: original.LIMIT, text: `about ${upright().map((v) => Math.round(v * k)).join(' × ')}` };
+}
+const clockFor = () => new original.Clock(originalSize().pixels, look, isSlide());
+
+$('original').onclick = async () => {
+  const size = originalSize(), { notes, changes } = original.originalSettings(look, isSlide());
+  const rows = [
+    ...(size.smaller ? [`This photo has ${MP(info.width * info.height)}. Original is limited to 12 MP for now, because Python would need more memory than Safari may allow. It will be saved at 12 MP; the fast Save keeps all pixels.`] : []),
+    ...notes,
+    'Stay on this page with the screen on. If you switch apps or lock the iPhone, the work pauses or is lost.',
+  ];
+  const sent = Object.entries(changes).map(([k, v]) => `${k} = ${typeof v === 'number' ? Number(v.toPrecision(4)) : v}`);
+  rows.push(sent.length ? `Changed from the original’s defaults: ${sent.join(', ')}.` : 'Everything is at the original’s own defaults.');
+  $('sheet-title').textContent = 'Save with Original';
+  $('formats').hidden = true;
+  $('begin').hidden = false;
+  $('begin').disabled = true;
+  $('begin').textContent = size.smaller ? 'Start at 12 MP' : 'Start';
+  const list = () => { $('sheet-notes').replaceChildren(...rows.map((t) => Object.assign(document.createElement('li'), { textContent: t }))); $('sheet-notes').hidden = false; };
+  $('sheet-text').textContent = `Runs the Python program itself: ${stockNames()}, ${size.text} pixels, ${format.toUpperCase()}. Takes ${original.duration(clockFor().total)}.`;
+  list();
+  try {
+    const { bytes } = await original.missing();
+    if (bytes) rows.unshift(`${bytes > 5e6 ? 'The first time, its' : 'Its new'} files are downloaded: ${Math.max(1, Math.round(bytes / 1e6))} MB. ${isPrivate ? 'This is a Private tab, so they are deleted when you close it.' : 'After that they stay on this device and work offline.'}`);
+  } catch { rows.unshift('Its files could not be checked. If this is the first time, you need a connection.'); }
+  if ($('begin').hidden) return;
+  list();
+  $('begin').disabled = false;
+};
+
+$('begin').onclick = async () => {
+  const job = { file, look: { ...look }, slide: isSlide(), format, pixels: original.LIMIT, changes: original.originalSettings(look, isSlide()).changes };
+  const clock = clockFor(), size = originalSize(), stop = new AbortController();
+  let freed = false, wrote = '';
+  const say = (text) => { $('sheet-text').textContent = text; };
+  const mine = run = { stop() { stop.abort(); this.work?.stop(); return ended; } };
+  let finish;
+  const ended = new Promise((ok) => { finish = ok; });
+  saving = true;
+  clearTimeout(sharpenAt);
+  for (const id of ['begin', 'sheet-notes']) $(id).hidden = true;
+  $('sheet-title').textContent = 'Developing with Original';
+  $('sheet-bar').hidden = false;
+  $('sheet-bar').value = 0;
+  say('Getting ready…');
+  const remember = (stage) => { if (stage !== wrote) { wrote = stage; keepCut({ file: [file.name, file.size], look: job.look, view: { fit: view.fit, s: view.s, x: view.x, y: view.y }, stage, what: `${stockNames(job.look)}, ${MP(size.pixels)}` }); } };
+  let done = null, problem = null, kept = true;
+  try {
+    kept = await original.fetchFiles((part) => { $('sheet-bar').value = part; say(`Downloading Original’s files, only this once… ${Math.round(part * 100)}%`); }, stop.signal);
+    stop.signal.throwIfAborted();
+    freed = true;
+    remember('starting');
+    await release();
+    stop.signal.throwIfAborted();
+    mine.work = original.run(job, clock, (c) => {
+      const [stage] = c.stages[c.at];
+      remember(stage);
+      $('sheet-bar').value = c.done;
+      say(`${stage}… ${original.duration(c.left).replace(/^a/, 'A')} left. ${c.awake === false ? 'Stay on this page, and touch the screen now and then: Safari did not let the app keep it on.' : 'Stay on this page; the screen stays on.'}`);
+    });
+    done = await mine.work.result;
+  } catch (e) { if (!stop.signal.aborted) problem = e; }
+  keepCut(null);
+  run = null;
+  saving = false;
+  if (freed) { spawn(); reopen(); }
+  finish();
+  if (!$('sheet').open || stop.signal.aborted) return;
+  $('sheet-bar').hidden = true;
+  if (problem) {
+    $('sheet-title').textContent = 'Original could not finish';
+    say(`${problem.memory ? 'Not enough memory. The Original page, linked from About, can work at 3 or 6 MP.' : `${problem.message}${/[.!?]$/.test(problem.message) ? '' : '.'}`} Your photo and settings are unchanged.`);
+    $('details').hidden = false;
+    $('details').onclick = () => navigator.clipboard.writeText(`${problem.message}\n${problem.detail ?? problem.stack}\n${navigator.userAgent}`);
+    $('close').textContent = 'Close';
+    return;
+  }
+  const { width, height, fault, pictures, total } = done, off = pictures?.difference;
+  offer(done.file, format, job.look, ' Original', (done.source.info.orientation ?? 1) > 4 ? [height, width] : [width, height],
+    ` Developed by the Python program in ${Math.round(total)} seconds.${fault || !(off < 3) ? ` Warning: the finished file could not be confirmed (${fault || `off by ${off?.toFixed(1)}`}). Look at it before relying on it.` : ''}${kept ? '' : ' Safari did not keep Original’s files, so the next time needs a connection too.'}`);
+};
+/** Shut the fast engine down and wait until it has let go of its memory. */
+async function release() {
+  viewId++;
+  dropSharp(true);
+  const w = worker;
+  await new Promise((ok) => { w.onmessage = ({ data }) => { if (data.type === 'closed') ok(); }; w.onerror = ok; w.postMessage({ type: 'close' }); setTimeout(ok, 1500); });
+  w.terminate(); // messages to an ended worker are ignored
+}
 
 // ---- about, offline, updates -----------------------------------------------------
 
@@ -554,15 +686,22 @@ let update = null;
 function offerUpdate() {
   note('A new version is ready.', { act: ['Reload', () => { update.postMessage('activate'); }] });
 }
+/** Original's files, if they were ever chosen, follow each new version of the app. */
+async function keepOriginal() {
+  try { const m = await original.missing(); if (m.begun && m.files.length && !saving) await original.fetchFiles(); } catch { /* next time */ }
+}
+let offlineSet = false;
 async function offline() {
+  if (offlineSet) return; // the engine can start more than once
+  offlineSet = true;
   const sw = navigator.serviceWorker;
   if (!sw || !isSecureContext) { $('offline').textContent = 'Offline use is not available in this browser.'; return; }
   try {
     $('offline').textContent = 'Preparing for offline use…';
     const had = !!sw.controller;
-    sw.addEventListener('controllerchange', () => { if (had) location.reload(); });
+    sw.addEventListener('controllerchange', () => { if (had && !saving) location.reload(); });
     sw.addEventListener('message', ({ data }) => {
-      if (data.offline === true) { $('offline').textContent = isPrivate ? 'Ready to use offline until this Private tab is closed. Presets are deleted then too.' : 'Ready to use offline.'; document.body.dataset.offline = 'yes'; }
+      if (data.offline === true) { $('offline').textContent = isPrivate ? 'Ready to use offline until this Private tab is closed. Presets are deleted then too.' : 'Ready to use offline.'; document.body.dataset.offline = 'yes'; keepOriginal(); }
       else if (data.offline) $('offline').textContent = `Not ready for offline use yet: ${data.offline}`;
     });
     const reg = await sw.register('./sw.js', { updateViaCache: 'none' });
@@ -585,6 +724,13 @@ try {
   const cut = localStorage.getItem('pocket-darkroom-saving');
   if (cut) note(`The last save (${cut}) was cut off. If you did not close the app, the iPhone probably ran out of memory.`, { bad: true });
   marker(null);
+  const lost = JSON.parse(localStorage.getItem(CUT));
+  if (lost) {
+    keepCut(null);
+    resume = lost;
+    if (stocks.films[lost.look.film]) { look = { ...lost.look }; refresh(); }
+    note(`Save with Original was cut off (${lost.what}, at “${lost.stage}”) because the page closed or reloaded. If you did not do that, Safari probably ran out of memory. Nothing was saved. Open the same photo again and your settings and zoom come back.`, { bad: true });
+  }
 } catch { /* storage off */ }
 if ($('file').files.length) $('file').onchange(); // chosen while the app was still loading
 window.app = { get look() { return look; }, get info() { return info; }, get settled() { return settled(); }, get view() { return { ...view, screen, box: info && visible(), matrix: info && matrix() }; },

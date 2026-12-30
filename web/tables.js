@@ -22,12 +22,12 @@ export function prepare(film) {
 /** Same [calibration, tables] pair as the engine's own `calibrate()`. */
 export async function tablesFor(film, paper) {
   const [ix, own, all] = await prepare(film);
-  const F = ix.films[film], pair = ix.pairs[film][paper];
+  const F = ix.films[film], pair = F.slide ? {} : ix.pairs[film][paper]; // slide film uses no paper
   const from = [];
   for (const [n, at] of Object.entries(F.tables)) from.push([n, own, at]);
   for (const [n, at] of Object.entries(ix.tables)) {
     const [a, b, c] = n.split('/');
-    if (!b) from.push([a, all, at]);
+    if (!b) { if (!F.slide || a !== 'print_le') from.push([a, all, at]); } else if (F.slide) continue;
     else if (!c) { if (a === paper) from.push([b, all, at]); } else if (a === film && b === paper) from.push([c, all, at]);
   }
   const data = new Float32Array(from.reduce((n, [, , at]) => n + at[1], 0)), tables = {};
@@ -37,5 +37,5 @@ export async function tablesFor(film, paper) {
     tables[n] = [o, len];
     o += len;
   }
-  return [{ ...ix.common, ...F.meta, ...ix.papers[paper].meta, ...pair, tables }, data];
+  return [{ ...ix.common, ...F.meta, ...(F.slide ? {} : ix.papers[paper].meta), ...pair, tables }, data];
 }

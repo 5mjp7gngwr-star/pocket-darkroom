@@ -216,6 +216,20 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
         h.halation_first_sigma_um = [sigma; 3];
         h.halation_strength = strength;
     }
+    // Slide films with couplers of their own in spektrafilm 0.3.4
+    // (`_apply_film_specifics`), which spektrafilm-rs does not apply.
+    let k = match pipe.film.info.stock.as_deref().unwrap_or("") {
+        "fujifilm_velvia_100" => Some(0.9),
+        "fujifilm_provia_100f" => Some(1.3),
+        _ => None,
+    };
+    if let Some(k) = k {
+        let d = &mut pipe.params.film_render.dir_couplers;
+        d.gamma_samelayer_rgb = [0.12 * k, 0.08 * k, 0.06 * k];
+        d.gamma_interlayer_r_to_gb = [0.12 * k, 0.06 * k];
+        d.gamma_interlayer_g_to_rb = [0.08 * k, 0.06 * k];
+        d.gamma_interlayer_b_to_rg = [0.06 * k, 0.06 * k];
+    }
 
     let cap = Capture(Default::default());
     let dims = ImageBuf { width: 1000, height: 1000, data: vec![] };

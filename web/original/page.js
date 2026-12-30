@@ -1,4 +1,5 @@
 import { privateTab } from '../private.js';
+import { leash } from '../stop.js';
 import { compare } from './compare.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -14,7 +15,7 @@ const NOTE = 'pocket-darkroom-original-run';
 const remember = (text) => { try { text ? localStorage.setItem(NOTE, text) : localStorage.removeItem(NOTE); } catch { /* private mode */ } };
 const recall = () => { try { return localStorage.getItem(NOTE); } catch { return null; } };
 
-let worker, ready = false, running = false, report = '', step = '', setup = '', startTimes = '', result = null, shown = 0;
+let worker, hold, ready = false, running = false, report = '', step = '', setup = '', startTimes = '', result = null, shown = 0;
 let list = [], changes = {};
 const busy = () => {
   $('go').disabled = !ready || running || !$('file').files.length || !list.length;
@@ -27,6 +28,7 @@ function spawn() {
   worker = new Worker('./worker.js', { type: 'module' });
   worker.onmessage = ({ data }) => handlers[data.type](data);
   worker.onerror = (e) => fail(`Could not start: ${e.message || 'a file did not load'}`, '', false);
+  hold = leash(worker);
   worker.postMessage({ type: 'start' });
   busy();
 }
@@ -168,12 +170,21 @@ function develop(file) {
   remember(`${step}\n${setup}`);
   busy();
   navigator.wakeLock?.request('screen').then((l) => { lock?.release(); lock = l; }, () => {}); // a dark screen would pause the work
-  worker.postMessage({ type: 'develop', file, pixels, film: $('film').value, paper: $('paper').value, changes, format: $('format').value });
+  worker.postMessage({ type: 'develop', file, pixels, film: $('film').value, paper: $('paper').value, changes, format: $('format').value, alive: hold.alive });
 }
 $('file').onchange = busy;
 $('go').onclick = () => develop($('file').files[0]);
 $('synth').onclick = () => develop(null);
-$('stop').onclick = () => { running = false; remember(null); spawn(); };
+$('stop').onclick = async () => {
+  $('stop').disabled = true;
+  worker.onmessage = null;
+  $('status').textContent = 'Stopping… Python finishes its current step first.';
+  await hold.end();
+  $('stop').disabled = false;
+  running = false;
+  remember(null);
+  spawn();
+};
 $('save').onclick = async () => {
   if (navigator.canShare?.({ files: [result] })) {
     try { await navigator.share({ files: [result] }); return; } catch (e) { if (e.name === 'AbortError') return; }

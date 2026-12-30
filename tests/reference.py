@@ -3,6 +3,8 @@
     python reference.py OUT_DIR [linear_prophoto_photo.tif]     four films, in depth
     python reference.py OUT_DIR photo.tif more [i/n]            the rest of the range
 
+    python reference.py OUT_DIR photo.tif slides [i/n]          the four slide films
+
 `more` covers every other film, every paper and the app's sliders; i/n runs a
 share of it so several can work side by side in separate folders.
 
@@ -47,6 +49,7 @@ def render(a):
         import spektrafilm.utils.fast_gaussian_filter as fgf
         fgf._gaussian_filter_2d_large = lambda im, s: scipy.ndimage.gaussian_filter(im, s, mode="nearest", truncate=6)
     p = init_params(film, x.get("print", "kodak_portra_endura"))
+    p.io.scan_film = p.film.is_positive  # slide film is looked at directly
     p.io.input_color_space, p.io.input_cctf_decoding = "ProPhoto RGB", False
     p.camera.auto_exposure = ae
     p.camera.film_format_mm = um * max(lin.shape[:2]) / 1000
@@ -67,7 +70,8 @@ def render(a):
 
 if __name__ == "__main__":
     images = {"scene": scene()}
-    more = "more" in sys.argv
+    slides = "slides" in sys.argv
+    more = "more" in sys.argv or slides
     if len(sys.argv) > 2:
         import tifffile
         im = tifffile.imread(sys.argv[2])[..., :3].astype(np.float32)
@@ -78,7 +82,11 @@ if __name__ == "__main__":
     for k, v in images.items():
         np.ascontiguousarray(v).tofile(out / f"{k}.f32")
     jobs, extra = [], []
-    if more:
+    if slides:
+        for f in ["kodak_ektachrome_100", "kodak_kodachrome_64", "fujifilm_velvia_100", "fujifilm_provia_100f"]:
+            extra += [(f, "scene", False, {}), (f, "photo", False, {}), (f, "flat", True, {}), (f, "flat", True, dict(grainAmount=2.))]
+            extra += [(f, "photo", False, dict(ev=e)) for e in (-3., -1., 1 / 3, 3.)] + [(f, "scene", False, dict(halation=h)) for h in (0., 5.)]
+    elif more:
         P4, G2, H4 = FILMS[0], FILMS[1], FILMS[3]
         for f in ["kodak_portra_160", "kodak_portra_800", "kodak_portra_800_push1", "kodak_portra_800_push2", "kodak_ultramax_400",
                   "fujifilm_c200", "fujifilm_xtra_400", "kodak_vision3_50d", "kodak_vision3_250d", "kodak_vision3_200t",
@@ -91,6 +99,7 @@ if __name__ == "__main__":
         extra += [(P4, "photo", False, dict(ev=e)) for e in (-3., -1 / 3, 1 / 3, 1., 3.)] + [(G2, "scene", False, dict(ev=-1.))]
         extra += [(f, "scene", False, dict(halation=h)) for f in (P4, G2) for h in (0., .5, 5.)]
         extra += [(P4, "flat", True, dict(grainAmount=g)) for g in (.25, .5, 1.5, 2.)] + [(G2, "flat", True, dict(grainAmount=2.))]
+    if more:
         i, n_of = map(int, sys.argv[-1].split("/")) if "/" in sys.argv[-1] else (0, 1)
         jobs = [(f, k, 6., g, not g, False, x) for f, k, g, x in extra[i::n_of]]
     for film in [] if more else FILMS:
