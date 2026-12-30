@@ -19,6 +19,7 @@ input[type=file] { font: inherit; width: 100%; padding: 8px 0; }
 input[type=checkbox] { width: 22px; height: 22px; }
 button { font: inherit; font-weight: 600; min-height: 48px; width: 100%; border: 0; border-radius: 8px;
   background: #0a5fd0; color: #fff; margin: 0 0 8px; }
+button, summary { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button.alt { background: none; color: inherit; border: 1px solid var(--line); }
 button:disabled { opacity: .45; }
 canvas { display: block; max-width: 100%; height: auto; background: #8883; }
@@ -38,6 +39,7 @@ dt { font-weight: 600; } dd { margin: 0 0 12px; }
 <h1>Original mode</h1>
 <p><a href="../">Back to the app</a></p>
 <p>Runs the original Python spektrafilm 0.3.4 on this device. Slow, but it is the program itself. Nothing is uploaded.</p>
+<p id="private" hidden><strong>This looks like a Private tab.</strong> The files for offline use are deleted when you close it. Use a normal tab to keep them.</p>
 <fieldset>
   <label for="file">DNG from Files (not from Photos)</label>
   <!-- A generic type keeps iOS from offering the photo library, which converts to JPEG. -->
@@ -59,10 +61,13 @@ dt { font-weight: 600; } dd { margin: 0 0 12px; }
 <div id="error" role="alert"></div>
 <div id="results" hidden>
   <h2>Result</h2>
-  <canvas id="view"></canvas>
-  <button id="save" style="margin-top:12px">Save</button>
-  <h2>Actual pixels, centre</h2>
-  <div class="scroll"><canvas id="zoom"></canvas></div>
+  <button id="save">Save</button>
+  <div id="pictures">
+    <canvas id="view"></canvas>
+    <h2>Actual pixels, centre</h2>
+    <div class="scroll"><canvas id="zoom"></canvas></div>
+  </div>
+  <h2>Check</h2><table id="checks"></table>
   <h2>Time</h2><table id="times"></table>
   <h2>Memory and photo</h2><table id="mem"></table>
 </div>

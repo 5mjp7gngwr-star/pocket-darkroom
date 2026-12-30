@@ -56,6 +56,18 @@ function photoReader(file, pixels) {
   return { open: () => ask({ open: { file, pixels } }), strip: async (y, n) => (await ask({ y, n })).strip, close: () => w.terminate() };
 }
 
+/** The preview comes from the finished file, as plain bytes. No canvas is used
+ *  here: Safari can carry out drawImage after its source has been overwritten. */
+async function readBack(file, orientation) {
+  const r = api.read_back(new Uint8Array(await file.arrayBuffer()), orientation, 1400, 512);
+  const part = (i) => {
+    const p = r.get(i), b = p.getBuffer('u8'), data = new Uint8ClampedArray(b.data); // a copy of its own
+    b.release(); p.destroy();
+    return { data, width: r.get(i + 1), height: r.get(i + 2) };
+  };
+  try { return { view: part(0), zoom: part(3), difference: r.get(6) }; } finally { r.destroy(); }
+}
+
 async function develop({ file, pixels, film, paper, changes, format }) {
   const t0 = performance.now(), before = heap(), reader = photoReader(file, pixels);
   let photo, source;
@@ -74,35 +86,20 @@ async function develop({ file, pixels, film, paper, changes, format }) {
   } finally { reader.close(); }
   const reading = performance.now() - t0;
 
-  let W, H, rows, writer, block, filled = 0, view, zoom, scale, strip;
-  const D = 512, peaks = {};
+  let W, H, writer, block, filled = 0;
+  const peaks = {};
   const opened = (h, w, n) => {
-    W = w; H = h; rows = n * Math.ceil(64 / n);
+    W = w; H = h;
+    const rows = n * Math.ceil(64 / n);
     writer = new Writer(format, W, H, rows, source.info);
     block = new Uint8Array(W * 3 * rows);
-    scale = Math.min(1, 1400 / Math.max(W, H));
-    view = new OffscreenCanvas(Math.max(1, Math.round(W * scale)), Math.max(1, Math.round(H * scale)));
-    zoom = new OffscreenCanvas(Math.min(D, W), Math.min(D, H));
-    strip = new OffscreenCanvas(W, rows);
-  };
-  const flush = (y) => { // y: the first row of the block
-    const n = filled / (W * 3), part = block.subarray(0, filled), rgba = new ImageData(W, n);
-    for (let i = 0, o = 0; i < filled; i += 3, o += 4) { rgba.data[o] = part[i]; rgba.data[o + 1] = part[i + 1]; rgba.data[o + 2] = part[i + 2]; rgba.data[o + 3] = 255; }
-    strip.getContext('2d').putImageData(rgba, 0, 0);
-    const c = view.getContext('2d');
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(strip, 0, 0, W, n, 0, y * scale, W * scale, n * scale);
-    zoom.getContext('2d').drawImage(strip, 0, 0, W, n, -((W - zoom.width) >> 1), y - ((H - zoom.height) >> 1), W, n);
-    writer.file.add(part.slice());
-    filled = 0;
   };
   const sink = (y, data) => {
     const b = data.getBuffer('u8');
     block.set(b.data, filled);
     filled += b.data.length;
     b.release();
-    const end = y + b.shape[0] / (W * 3);
-    if (filled === block.length || end === H) flush(end - filled / (W * 3));
+    if (filled === block.length || y + b.shape[0] / (W * 3) === H) { writer.file.add(block.slice(0, filled)); filled = 0; }
   };
   let shown = 0;
   const tick = (stage, part) => {
@@ -118,10 +115,12 @@ async function develop({ file, pixels, film, paper, changes, format }) {
   } finally { photo.destroy(); }
   const saved = writer.finish();
   writer.free();
-  const a = view.transferToImageBitmap(), b = zoom.transferToImageBitmap();
-  post('done', { view: a, zoom: b, file: saved, width: W, height: H, source: { width: source.width, height: source.height, full: source.full, info: source.info },
+  post('status', { text: 'Checking the finished file…' });
+  let pictures = null, fault = '';
+  try { pictures = await readBack(saved, source.info.orientation ?? 1); } catch (e) { fault = String(e.message ?? e).trim().split('\n').at(-1); }
+  post('done', { pictures, fault, file: saved, width: W, height: H, source: { width: source.width, height: source.height, full: source.full, info: source.info },
     times: { 'Reading the photo': reading / 1000, ...times }, total: (performance.now() - t0) / 1000,
-    memory: { before, peak: heap(), unpacked, peaks } }, [a, b]);
+    memory: { before, peak: heap(), unpacked, peaks } }, pictures ? [pictures.view.data.buffer, pictures.zoom.data.buffer] : []);
 }
 
 self.onmessage = async ({ data }) => {

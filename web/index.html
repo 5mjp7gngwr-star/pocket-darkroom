@@ -27,6 +27,7 @@
     <h1>Pocket Darkroom</h1>
     <p>Develop raw photos with a true film simulation, on this iPhone.</p>
     <p class="dim">Save a ProRAW or other DNG to Files first: in Photos, Share, then Export Unmodified Original.</p>
+    <p id="private" class="dim" hidden><strong>This looks like a Private tab.</strong> Presets and offline files are deleted when you close it. Use a normal tab to keep them.</p>
   </div>
   <span id="tag" hidden>Before</span>
   <span id="level" aria-live="polite"></span>
@@ -67,6 +68,7 @@
   <form method="dialog" id="naming-form">
     <h2>Save preset</h2>
     <p id="naming-text" class="dim"></p>
+    <p id="naming-private" class="dim" hidden>Private tab: this preset is deleted when you close it.</p>
     <label for="name">Name</label>
     <input type="text" id="name" maxlength="40" autocomplete="off" enterkeyhint="done">
     <button class="main" value="save">Save preset</button>

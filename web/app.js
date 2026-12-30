@@ -1,4 +1,5 @@
 import { catalogue } from './tables.js';
+import { privateTab } from './private.js';
 const $ = (id) => document.getElementById(id);
 
 const DEFAULT = { film: 'kodak_portra_400', paper: 'kodak_portra_endura', ev: 0, grain: 1, halation: 1 };
@@ -332,6 +333,9 @@ document.addEventListener('dblclick', (e) => { if (!e.target.closest('input')) e
 const hold = (v) => { if (holding !== v) { holding = v; $('compare').classList.toggle('held', v); draw(); } };
 $('compare').onpointerdown = (e) => { $('compare').setPointerCapture(e.pointerId); hold(true); };
 $('compare').onpointerup = $('compare').onpointercancel = () => hold(false);
+// iOS shows its text magnifier on a long press even where text cannot be
+// selected, unless the touch is claimed. Pointer events still arrive.
+$('compare').addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
 $('compare').onkeydown = (e) => { if (e.key === ' ' || e.key === 'Enter') hold(true); };
 $('compare').onkeyup = $('compare').onblur = () => hold(false);
 document.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.preventDefault(); });
@@ -540,6 +544,12 @@ function describe() {
 $('about').onclick = () => $('info').showModal();
 $('info-close').onclick = () => $('info').close();
 
+let isPrivate = false;
+privateTab().then((yes) => {
+  isPrivate = yes;
+  for (const id of ['private', 'naming-private']) $(id).hidden = !yes;
+  if (yes && document.body.dataset.offline) $('offline').textContent = 'Ready to use offline until this Private tab is closed. Presets are deleted then too.';
+});
 let update = null;
 function offerUpdate() {
   note('A new version is ready.', { act: ['Reload', () => { update.postMessage('activate'); }] });
@@ -552,7 +562,7 @@ async function offline() {
     const had = !!sw.controller;
     sw.addEventListener('controllerchange', () => { if (had) location.reload(); });
     sw.addEventListener('message', ({ data }) => {
-      if (data.offline === true) { $('offline').textContent = 'Ready to use offline.'; document.body.dataset.offline = 'yes'; }
+      if (data.offline === true) { $('offline').textContent = isPrivate ? 'Ready to use offline until this Private tab is closed. Presets are deleted then too.' : 'Ready to use offline.'; document.body.dataset.offline = 'yes'; }
       else if (data.offline) $('offline').textContent = `Not ready for offline use yet: ${data.offline}`;
     });
     const reg = await sw.register('./sw.js', { updateViaCache: 'none' });

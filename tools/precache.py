@@ -17,7 +17,7 @@ rest = {k: v for k, v in files.items() if (k.startswith("data/film/") and k != f
 app = {k: v for k, v in files.items() if k not in rest}
 original = {f.relative_to(web).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()[:16]
             for f in sorted((web / "original").rglob("*")) if f.is_file() and f.name != "sw.js" and "__pycache__" not in f.parts}
-original |= {n: files[n] for n in ("lab.js", "output.js", "pkg/pd_engine.js", "pkg/pd_engine_bg.wasm", "NOTICE.txt", "LICENSE", "data/SPEKTRAFILM_LICENSE.txt")}
+original |= {n: files[n] for n in ("lab.js", "output.js", "private.js", "pkg/pd_engine.js", "pkg/pd_engine_bg.wasm", "NOTICE.txt", "LICENSE", "data/SPEKTRAFILM_LICENSE.txt")}
 
 size = lambda d: sum((web / k).stat().st_size for k in d) / 1e6
 stale = False

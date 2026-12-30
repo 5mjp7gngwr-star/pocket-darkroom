@@ -1,3 +1,5 @@
+import { privateTab } from '../private.js';
+import { compare } from './compare.js';
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const { films, papers } = await (await fetch('./engine/stocks.json')).json();
@@ -103,17 +105,21 @@ $('reset').onclick = () => { changes = {}; draw(); };
 
 // ---- results -------------------------------------------------------------------------
 function table(t, rows) { t.replaceChildren(...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { textContent: c }))))); }
-/** Draw a bitmap honouring the orientation of the DNG. */
-function picture(canvas, bmp, o) {
-  const swap = o > 4, w = bmp.width, h = bmp.height;
-  canvas.width = swap ? h : w;
-  canvas.height = swap ? w : h;
-  const M = { 1: [1, 0, 0, 1, 0, 0], 2: [-1, 0, 0, 1, w, 0], 3: [-1, 0, 0, -1, w, h], 4: [1, 0, 0, -1, 0, h],
-    5: [0, 1, 1, 0, 0, 0], 6: [0, 1, -1, 0, h, 0], 7: [0, -1, -1, 0, h, w], 8: [0, -1, 1, 0, 0, w] };
-  const c = canvas.getContext('2d');
-  c.setTransform(...(M[o] ?? M[1]));
-  c.drawImage(bmp, 0, 0);
-  bmp.close();
+/** Show a picture and compare what the canvas then holds with the pixels from the file. */
+function picture(canvas, { data, width, height }) {
+  canvas.width = width;
+  canvas.height = height;
+  const c = canvas.getContext('2d', { willReadFrequently: true });
+  c.putImageData(new ImageData(data, width, height), 0, 0);
+  return compare(c.getImageData(0, 0, width, height).data, data, width, height);
+}
+/** Lines for the report, and whether all is well. */
+function check(d) {
+  if (!d.pictures) return { ok: false, rows: [['Preview against saved file', `not checked: ${d.fault}`]] };
+  const say = (r) => `${r.ok ? 'matches' : 'DIFFERENT'} (${(r.identical * 100).toFixed(1)}% of pixels identical, average area off by ${r.mean.toFixed(2)}, worst ${r.worst.toFixed(1)} of 255)`;
+  const view = picture($('view'), d.pictures.view), zoom = picture($('zoom'), d.pictures.zoom), file = d.pictures.difference;
+  return { ok: view.ok && zoom.ok && file < 3, rows: [['Preview against saved file', say(view)], ['Actual pixels against saved file', say(zoom)],
+    ['Saved file against developed picture', `${file < 3 ? 'matches' : 'DIFFERENT'} (average area off by ${file.toFixed(2)} of 255)`]] };
 }
 const mb = (n) => `${(n / 1e6).toFixed(0)} MB`, sec = (s) => `${s.toFixed(1)} s`;
 const handlers = {
@@ -133,15 +139,17 @@ const handlers = {
     remember(null);
     const turned = (d.source.info.orientation ?? 1) > 4, size = (w, h) => (turned ? `${h} × ${w}` : `${w} × ${h}`);
     $('results').hidden = false;
-    picture($('view'), d.view, d.source.info.orientation);
-    picture($('zoom'), d.zoom, d.source.info.orientation);
+    const checked = check(d);
+    $('pictures').hidden = !d.pictures;
+    if (!checked.ok) $('error').textContent = 'The picture on this page could not be matched with the saved file. The saved file may still be right: please send the report.';
     const times = Object.entries(d.times).map(([k, v]) => [k, sec(v)]);
     times.push(['Total', sec(d.total)]);
     table($('times'), times);
     const mem = [['Python memory, peak', mb(d.memory.peak)], ['Python memory before this photo', mb(d.memory.before)], ['Program files unpacked in memory', mb(d.memory.unpacked)],
       ['Picture', `${size(d.width, d.height)} (${(d.width * d.height / 1e6).toFixed(1)} MP)`], ['Raw photo', size(...d.source.full)], ['File', `${mb(d.file.size)} ${d.file.type.slice(6).toUpperCase()}`]];
     table($('mem'), mem);
-    report = [['Original mode', 'spektrafilm 0.3.4'], ...times, ...mem].map((r) => r.join(': ')).join('\n') + `\n${setup}\nStart: ${startTimes}\n${navigator.userAgent}`;
+    table($('checks'), checked.rows);
+    report = [['Original mode', 'spektrafilm 0.3.4'], ...times, ...mem, ...checked.rows].map((r) => r.join(': ')).join('\n') + `\n${setup}\nStart: ${startTimes}\n${navigator.userAgent}`;
     result = new File([d.file], `pocket-darkroom-original.${d.file.type === 'image/tiff' ? 'tif' : 'jpg'}`, { type: d.file.type });
     $('copy').hidden = false;
     $('status').textContent = `Finished in ${sec(d.total)}`;
@@ -155,7 +163,7 @@ function develop(file) {
   $('copy').textContent = 'Copy report';
   running = true;
   const pixels = { 3: 2016 * 1512, 6: 2856 * 2142, 12: 4032 * 3024 }[$('size').value];
-  setup = `Settings: ${$('film').value} on ${$('paper').value}, ${$('size').value} MP, ${file ? `DNG ${mb(file.size)}` : 'no file'}, changed: ${JSON.stringify(changes)}`;
+  setup = `${isPrivate ? 'Private tab. ' : ''}Settings: ${$('film').value} on ${$('paper').value}, ${$('size').value} MP, ${file ? `DNG ${mb(file.size)}` : 'no file'}, changed: ${JSON.stringify(changes)}`;
   step = $('status').textContent = 'Starting…';
   remember(`${step}\n${setup}`);
   busy();
@@ -179,6 +187,8 @@ $('copy').onclick = async () => {
 };
 window.lastReport = () => report; // for the automated tests
 
+const isPrivate = await privateTab();
+$('private').hidden = !isPrivate;
 // ---- offline ----------------------------------------------------------------------------
 async function keepOffline() {
   const say = (t) => { $('offline').firstChild.textContent = t; };
@@ -187,7 +197,7 @@ async function keepOffline() {
     say('Storing for offline use…');
     await navigator.serviceWorker.register('./sw.js');
     await navigator.serviceWorker.ready;
-    say('Works offline.');
+    say(isPrivate ? 'Works offline until this Private tab is closed.' : 'Works offline.');
   } catch { say('Not stored for offline use.'); }
 }
 const old = await navigator.serviceWorker?.getRegistration('./');

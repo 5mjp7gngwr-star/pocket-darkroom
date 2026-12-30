@@ -1,9 +1,11 @@
 """What the page asks of spektrafilm: its settings, and a developed photo."""
 import dataclasses
+import io
 import json
 import typing
 
 import numpy as np
+from PIL import Image
 
 import strips
 from spektrafilm.runtime.params_builder import digest_params, init_params
@@ -92,8 +94,66 @@ def develop(photo, film, paper, changes, tick, opened, sink):
     frame, photo.frame, photo.part, photo.flat = photo.frame, None, None, None
     params = settings(film, paper, json.loads(changes))
 
+    _samples.clear()
+
     def eight(y, strip):
-        sink(y, (np.clip(strip, 0, 1) * 255.0).astype(np.uint8).reshape(-1).data)
+        rgb = (np.clip(strip, 0, 1) * 255.0).astype(np.uint8)
+        _samples.append(rgb[-y % EVERY[0]::EVERY[0], ::EVERY[1]].copy())
+        sink(y, rgb.reshape(-1).data)
 
     times = strips.process(params, frame, eight, tick, opened)
     return json.dumps(times)
+
+
+# ---- the preview, read back from the finished file ----------------------------------
+
+EVERY = 17, 13  # rows and columns between the pixels kept to check the file with
+_samples = []
+
+
+def _turn(a, o):
+    """The picture upright, for an EXIF orientation. A view, not a copy."""
+    if o > 4:
+        a = a.swapaxes(0, 1)
+    return a[::-1 if o in (3, 4, 7, 8) else 1, ::-1 if o in (2, 3, 6, 7) else 1]
+
+
+def _turn_back(a, o):
+    return _turn(a, {6: 8, 8: 6}.get(o, o))
+
+
+def _rgba(a):
+    out = np.full((*a.shape[:2], 4), 255, np.uint8)
+    out[..., :3] = a
+    return out.reshape(-1).data
+
+
+def read_back(data, orientation, longest, crop):
+    """Open the finished file and return a small copy and the centre, both
+    upright, and how far areas of the file are from the developed picture on average."""
+    del strips.spare[-2:]  # make room; the next photo claims it again
+    image = Image.open(io.BytesIO(data.to_py()))
+    tag = image.getexif().get(274, 1)
+    if tag != orientation:
+        raise ValueError(f"the file says orientation {tag}, the photo {orientation}")
+    image.load()
+    turned = image.format == "TIFF"  # Pillow turns TIFF files upright itself, and leaves JPEG files
+    k = min(1, longest / max(image.size))
+    small = np.asarray(image.resize([max(1, round(n * k)) for n in image.size], Image.Resampling.HAMMING))
+    full = np.asarray(image)
+    image = None
+    upright, stored = (full, _turn_back(full, orientation)) if turned else (_turn(full, orientation), full)
+    small = small if turned else _turn(small, orientation)
+    want = np.concatenate(_samples).astype(np.int16)
+    # Averaged over areas of 8 x 8 samples: JPEG blurs coarse grain, which is
+    # no fault, while a shift or swapped colours stay visible.
+    off = np.double(stored[::EVERY[0], ::EVERY[1]] - want)
+    for axis in 0, 1:
+        starts = np.arange(0, off.shape[axis], 8)
+        size = np.diff(np.append(starts, off.shape[axis]))
+        off = np.add.reduceat(off, starts, axis) / size.reshape((-1, 1, 1) if axis == 0 else (1, -1, 1))
+    difference = np.abs(off).mean()
+    h, w = upright.shape[:2]
+    ch, cw = min(crop, h), min(crop, w)
+    centre = upright[(h - ch) // 2:(h - ch) // 2 + ch, (w - cw) // 2:(w - cw) // 2 + cw]
+    return [_rgba(small), small.shape[1], small.shape[0], _rgba(centre), cw, ch, float(difference)]

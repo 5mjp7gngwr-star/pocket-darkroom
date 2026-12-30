@@ -58,6 +58,26 @@ check(!small.length, `touch targets are at least 44 points high ${small}`);
 check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('footer').getBoundingClientRect().bottom <= innerHeight), 'everything fits the screen');
 
 const cmp = await page.locator('#compare').boundingBox();
+check(await page.isHidden('#private'), 'no Private tab warning in a normal tab');
+check(await page.evaluate(() => [...document.querySelectorAll('button, .button')].every((b) => getComputedStyle(b).userSelect === 'none')), 'no button text can be selected');
+{ // A finger, as on the phone: the touch is claimed, and holding still works.
+  const c = await context.newCDPSession(page), at = [{ x: cmp.x + 20, y: cmp.y + 20 }];
+  await page.evaluate(() => document.addEventListener('touchstart', (e) => { window.claimed = e.defaultPrevented; }, { passive: true }));
+  await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at });
+  await page.waitForTimeout(900);
+  const held = await look(), claimed = await page.evaluate(() => window.claimed);
+  await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  check(claimed && held.hash !== first.hash && (await look()).hash === first.hash, 'hold to compare by touch, without the text magnifier');
+}
+{
+  const p = await context.newPage(); // as Safari answers in a Private tab
+  await p.addInitScript(() => { navigator.storage.getDirectory = () => Promise.reject(new DOMException('The operation failed for an unknown transient reason (e.g. out of memory).', 'UnknownError')); });
+  await p.goto(page.url());
+  await p.waitForSelector('#private:not([hidden])');
+  await p.screenshot({ path: `${out}/14-private.png` });
+  check(await p.isVisible('#private'), 'Private tab warning');
+  await p.close();
+}
 await page.mouse.move(cmp.x + 20, cmp.y + 20);
 await page.mouse.down();
 const before = await look();

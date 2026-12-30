@@ -3,6 +3,7 @@
     python original.py desktop DIR [i/n]     develop every case with spektrafilm 0.3.4 as installed
     node original-phone.mjs DIR [i/n]        the same in Pyodide, with Original mode's files
     python original.py compare DIR           report
+    python original.py preview DIR           the preview read back from a file, for every orientation
 
 Everything random is switched off, except in the cases that say otherwise.
 """
@@ -145,6 +146,38 @@ if what == "desktop":
         o = np.asarray(simulate(im, p, digest_params_first=False))
         (np.clip(o, 0, 1) * 255.0).astype(np.uint8).tofile(out / f"{c['id']}.desktop.u8")
         print(c["name"], flush=True)
+
+elif what == "preview":
+    import io
+    from PIL import Image
+    sys.path.insert(0, str(root / "web/original"))
+    import api, strips
+
+    class File:  # what the page hands over
+        def __init__(self, b): self.b = b
+        def to_py(self): return self.b
+
+    y, x = np.mgrid[0:240, 0:330]
+    pic = np.stack([x * .7, y, 255 - x * .4 - y * .3], -1).astype(np.uint8)
+    turns = [None, None, Image.Transpose.FLIP_LEFT_RIGHT, Image.Transpose.ROTATE_180, Image.Transpose.FLIP_TOP_BOTTOM, Image.Transpose.TRANSPOSE,
+             Image.Transpose.ROTATE_270, Image.Transpose.TRANSVERSE, Image.Transpose.ROTATE_90]
+    bad = 0
+    for kind in ("JPEG", "TIFF"):
+        for o in range(1, 9):
+            im = Image.fromarray(pic)
+            exif = Image.Exif(); exif[274] = o
+            f = io.BytesIO(); im.save(f, kind, exif=exif, **({"quality": 95} if kind == "JPEG" else {}))
+            want = np.asarray(im if o == 1 else im.transpose(turns[o]))
+            def run(source):
+                api._samples[:] = [source[a:a + 9][-a % 17::17, ::13] for a in range(0, 240, 9)]
+                view, w, h, _, cw, ch, off = api.read_back(File(f.getvalue()), o, 10_000, 100)
+                return np.frombuffer(view, np.uint8).reshape(h, w, 4)[..., :3].astype(int), off
+            got, off = run(pic)
+            wrong = min(run(np.roll(pic, 72, 0))[1], run(pic[..., ::-1])[1])
+            good = got.shape == want.shape and np.abs(got - want).mean() < 2 and off < 1 and wrong > 6
+            bad += not good
+            print("ok  " if good else "FAIL", kind, "orientation", o, f"file off by {off:.2f}; moved or colour-swapped {wrong:.1f}")
+    sys.exit(bad > 0)
 
 elif what == "compare":
     failed = False
