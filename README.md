@@ -163,8 +163,10 @@ The app's controls in the original's own settings. At their defaults nothing is 
 Black and white follows the same table, with its own grain size.
 
 Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
-areas of 12 pixels, with grain equally strong (1.00 to 1.02 times). Half a level
-of that is rounding: the original cuts to 8 bits, the app rounds.
+areas of 12 pixels, with grain equally strong (1.00 times). Half a level
+of that is rounding: the original cuts to 8 bits, the app rounds. Two black and
+white looks differed by 0.38 and 0.66, with grain 1.00 and 1.01 times as strong;
+the number is higher because one grain pattern for all colours evens out less.
 
 The app's engine is shut down while Python runs and started again afterwards.
 Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded

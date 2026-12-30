@@ -15,9 +15,10 @@ for f in sorted(d.glob("*.json"), key=lambda f: int(f.stem)):
     look = json.loads(f.read_text())
     a, b = (blocks(tifffile.imread(d / f"{f.stem}-{n}.tif")[..., :3].astype(float)) for n in ("fast", "original"))
     e = colour.delta_E(lab(a.mean(1)), lab(b.mean(1)), method="CIE 2000")
-    # Grain: neighbouring pixels against each other, in the smoothest areas.
+    # Grain: neighbouring pixels against each other, in the smoothest areas. Both pictures
+    # choose those: one alone would pick where its own grain happens to be weak.
     s = [np.diff(x.reshape(-1, B, B, 3), axis=2).std((1, 2)).mean(1) for x in (a, b)]
-    flat = s[1] < np.quantile(s[1], .3)
+    flat = s[0] + s[1] < np.quantile(s[0] + s[1], .3)
     ratio = np.median(s[0][flat]) / np.median(s[1][flat])
     tint = max(np.ptp(x, 2).max() for x in (a, b)) if look.get("film") in ("kodak_trix400_d76_8min", "ilford_hp5_plus") else 0
     grey = f', black and white: colours differ by {tint:.0f} at most' if look.get('film', '')[-4:] in ('8min', 'plus') else ''
