@@ -349,7 +349,7 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.
 // ---- controls -----------------------------------------------------------------
 
 const stocks = await catalogue().catch((e) => { note(`${e.message}. Reload to try again.`, { bad: true }); throw e; });
-const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm|Ilford) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
+const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm|Ilford|Agfa) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
 const filmName = (f) => short(stocks.films[f].name);
 const paperName = (p) => short(stocks.papers[p].name);
 const isSlide = (l = look) => !!stocks.films[l.film].slide;
@@ -365,13 +365,20 @@ function strip(id, list, detailText) {
     const b = document.createElement('button'), s = document.createElement('small');
     b.dataset.value = k;
     b.setAttribute('role', 'radio');
-    s.textContent = detailText(v);
+    s.textContent = detailText(v, k);
     b.append(short(v.name), s);
     b.onclick = () => { change({ [id]: k }); b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' }); };
     return b;
   }));
 }
-strip('film', stocks.films, (f) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}`);
+/** Black and white films that need a word of their own: under the name, and on the grain slider. */
+const OWN = {
+  ilford_hp5_plus: { grain: 'Grain and sharpness are estimates. Ilford doesn’t publish them.' },
+  kodak_t_max_100: { label: 'curve estimated', grain: '100% is Kodak’s published RMS 8. Use Actual pixels to judge it.' },
+  kodak_double_x_5222: { grain: '100% is Kodak’s published RMS 14. Use Actual pixels to judge it.' },
+  agfa_apx_400: { label: 'developer assumed', grain: '100% is Agfa’s published RMS 14. Use Actual pixels to judge it.' },
+};
+strip('film', stocks.films, (f, k) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}${OWN[k]?.label ? ` · ${OWN[k].label}` : ''}`);
 strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}${p.bw ? ' grade 2' : ''}`);
 { // Black and white is a group of its own, at the end.
   const first = [...$('film').children].find((b) => stocks.films[b.dataset.value].bw), title = document.createElement('p');
@@ -390,10 +397,9 @@ $('tabs').replaceChildren(...TABS.map(([k, name]) => {
 
 // Every hint is laid out all the time, one over the other: the longest decides
 // the height, so the photo above keeps its size whichever slider is open.
-const HP5 = 'Grain and sharpness are estimates. Ilford doesn’t publish them.';
 $('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = k; h.textContent = s.hint; return h; }),
   ...Object.entries(SLIDERS).filter(([, s]) => s.bw).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = `${k} bw`; h.textContent = s.bw; return h; }),
-  Object.assign(document.createElement('span'), { id: 'hp5-hint', textContent: HP5 }));
+  ...Object.entries(OWN).map(([k, o]) => { const h = document.createElement('span'); h.dataset.tab = `grain ${k}`; h.textContent = o.grain; return h; }));
 
 const matches = () => !isBW() && ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
 function refresh() {
@@ -419,7 +425,7 @@ function refresh() {
     $('range').setAttribute('aria-label', s.name);
     $('range').setAttribute('aria-valuetext', s.show(n));
     $('value').textContent = s.show(n);
-    const hint = tab === 'grain' && look.film === 'ilford_hp5_plus' ? $('hp5-hint') : isBW() && s.bw ? $('hint').querySelector(`[data-tab='${tab} bw']`) : $('hint').querySelector(`[data-tab=${tab}]`);
+    const hint = tab === 'grain' && OWN[look.film] ? $('hint').querySelector(`[data-tab='grain ${look.film}']`) : isBW() && s.bw ? $('hint').querySelector(`[data-tab='${tab} bw']`) : $('hint').querySelector(`[data-tab=${tab}]`);
     for (const h of $('hint').children) h.classList.toggle('off', h !== hint);
     $('reset').style.visibility = look[tab] === DEFAULT[tab] ? 'hidden' : '';
   }

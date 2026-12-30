@@ -72,7 +72,8 @@ def equal(p, film):
     own = _stocks()[film]["pocket_darkroom"]
     # One layer scatters light one way.
     r.halation.scatter_core_um = (own["scatter_um"],) * 3
-    r.halation.scatter_tail_um = r.halation.scatter_tail_weight = (0.0,) * 3
+    r.halation.scatter_tail_um = (own.get("scatter_tail_um", 0.0),) * 3
+    r.halation.scatter_tail_weight = (own.get("scatter_tail_weight", 0.0),) * 3
     # There are no couplers, but the by-products of development act the same within the
     # layer: they sharpen edges. Between the layers nothing passes; they are one.
     d = r.dir_couplers
@@ -80,7 +81,7 @@ def equal(p, film):
     d.gamma_samelayer_rgb = (own["edge_gamma"],) * 3
     d.gamma_interlayer_r_to_gb = d.gamma_interlayer_g_to_rb = d.gamma_interlayer_b_to_rg = (0.0, 0.0)
     d.diffusion_size_um = own["edge_um"]
-    d.diffusion_tail_um = d.diffusion_tail_weight = 0.0
+    d.diffusion_tail_um, d.diffusion_tail_weight = own.get("edge_tail_um", 0.0), own.get("edge_tail_weight", 0.0)
     # Three layers each draw their own grain, which evens out: grains three times as large make up for it.
     r.grain.particle_area_um2 = 3 * own["grain_area_um2"]
     r.grain.blur_dye_clouds_um /= 3 ** .5  # this blur widens with the grains, which must not show

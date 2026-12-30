@@ -19,6 +19,8 @@ import numpy as np
 import scipy.stats
 from opt_einsum import contract
 
+import bw
+
 import spektrafilm.model.diffusion as diffusion
 import spektrafilm.model.glare as glare_module
 import spektrafilm.utils.fast_gaussian_filter as gauss
@@ -107,9 +109,10 @@ def mixture(x, weights, sigmas):
     return total
 
 
-def exponential(x, decay):
+def exponential(x, decay, width=None):
     fit = gauss._EXPONENTIAL_GAUSSIAN_FITS[3]
-    return mixture(x, fit[:, 0], fit[:, 1] * decay)
+    sigmas = fit[:, 1] * decay
+    return mixture(x, fit[:, 0], sigmas if width is None else [width(s) for s in sigmas])
 
 
 # ---- the photo as three separate colours -----------------------------------------
@@ -137,7 +140,7 @@ class Frame:
             p[s] = v[..., i]
 
 
-def halation(f, h, px):  # apply_halation_um
+def halation(f, h, px, width=None):  # apply_halation_um; `width` is for black and white, see bw.sampled
     if not h.active:
         return
     s, scale, w = float(h.scatter_amount), float(h.scatter_spatial_scale), np.asarray(h.scatter_tail_weight, float)
@@ -149,7 +152,7 @@ def halation(f, h, px):  # apply_halation_um
     reflects = n >= 1 and np.any(total > 0) and np.any(sigma > 0)
     for i, x in enumerate(f.c):
         if scatters:
-            y = exponential(x, np.maximum(tail, 1e-6)[i])
+            y = exponential(x, np.maximum(tail, 1e-6)[i], width)
             y *= w[i]
             z = blur(x, np.maximum(core, 1e-6)[i])
             z *= 1.0 - w[i]
@@ -391,7 +394,7 @@ def process(params, f, sink, tick=lambda *_: None, opened=lambda *_: None):
             blur(f.c[c], cam.lens_blur_um / px, f.c[c])
     done("Exposing the film")
     tick("Halation", 0)
-    halation(f, h, px)
+    halation(f, h, px, bw.sampled if pipe.film.info.channel_model == "bw" else None)
     fix = pipe._color_reference_service.black_white_filming_exposure_correction()
     for s in f.rows():
         f[s] = np.log10(np.fmax(f[s] * fix, 0.0) + 1e-10)

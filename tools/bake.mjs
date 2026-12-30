@@ -19,7 +19,7 @@ const SLIDES = ['kodak_ektachrome_100', 'kodak_kodachrome_64', 'fujifilm_velvia_
 const PAPERS = ['kodak_portra_endura', 'kodak_supra_endura', 'kodak_ultra_endura', 'kodak_endura_premier', 'kodak_ektacolor_edge',
   'fujifilm_crystal_archive_typeii', 'kodak_2383', 'kodak_2393'];
 // Black and white film on its own paper, last for the same reason.
-const BW = ['kodak_trix400_d76_8min', 'ilford_hp5_plus'], BW_PAPER = 'ilford_mgrc_deluxe_grade2';
+const BW = ['kodak_trix400_d76_8min', 'ilford_hp5_plus', 'kodak_t_max_100', 'kodak_double_x_5222', 'agfa_apx_400'], BW_PAPER = 'ilford_mgrc_deluxe_grade2';
 // What each calibration result depends on; anything unexpected stops the bake.
 const FILM = ['tc_lut', 'film_curves', 'film_curves_0', 'film_dyes', 'layer_axis', 'layer_curves'], FILM_META = ['dir', 'grain', 'halation', 'rgbToXyz', 'gray'];
 const PAPER = ['print_curves', 'print_dyes', 'view_light'], PAPER_META = ['xyzToRgb', 'glare'];

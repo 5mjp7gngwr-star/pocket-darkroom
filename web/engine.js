@@ -204,7 +204,7 @@ export class Engine {
       const tw = h.tailWeight, s = h.scatterAmount;
       P.identity = 1 - s;
       P.scatter.push([this.addBlur(c.gray ? px(h.coreUm).map(sampled) : px(h.coreUm)), tw.map((t) => s * (1 - t))]);
-      if (max3(tw) > 0) for (const [a, r] of EXP_FIT) P.scatter.push([this.addBlur(px(scale3(h.tailUm, r))), tw.map((t) => s * t * a)]);
+      if (max3(tw) > 0) for (const [a, r] of EXP_FIT) P.scatter.push([this.addBlur(c.gray ? px(scale3(h.tailUm, r)).map(sampled) : px(scale3(h.tailUm, r))), tw.map((t) => s * t * a)]);
       if (max3(strength) > 0) {
         const decay = Array.from({ length: h.bounces }, (_, k) => h.decay ** k);
         const total = decay.reduce((a, b) => a + b);

@@ -8,6 +8,7 @@ d, bad = Path(sys.argv[1]), 0
 D65 = colour.CCS_ILLUMINANTS["CIE 1931 2 Degree Standard Observer"]["D65"]
 lab = lambda v: colour.XYZ_to_Lab(colour.sRGB_to_XYZ(v / 255), D65)
 B = 12
+BW = "kodak_trix400_d76_8min", "ilford_hp5_plus", "kodak_t_max_100", "kodak_double_x_5222", "agfa_apx_400"
 def blocks(a):
     h, w = (n // B * B for n in a.shape[:2])
     return a[:h, :w].reshape(h // B, B, w // B, B, 3).transpose(0, 2, 1, 3, 4).reshape(-1, B * B, 3)
@@ -20,8 +21,8 @@ for f in sorted(d.glob("*.json"), key=lambda f: int(f.stem)):
     s = [np.diff(x.reshape(-1, B, B, 3), axis=2).std((1, 2)).mean(1) for x in (a, b)]
     flat = s[0] + s[1] < np.quantile(s[0] + s[1], .3)
     ratio = np.median(s[0][flat]) / np.median(s[1][flat])
-    tint = max(np.ptp(x, 2).max() for x in (a, b)) if look.get("film") in ("kodak_trix400_d76_8min", "ilford_hp5_plus") else 0
-    grey = f', black and white: colours differ by {tint:.0f} at most' if look.get('film', '')[-4:] in ('8min', 'plus') else ''
+    tint = max(np.ptp(x, 2).max() for x in (a, b)) if look.get("film") in BW else 0
+    grey = f', black and white: colours differ by {tint:.0f} at most' if look.get('film') in BW else ''
     bright = (b.mean() - a.mean())
     ok = e.mean() < 1 and np.percentile(e, 99) < 3 and .85 < ratio < 1.15 and tint == 0
     bad += not ok
