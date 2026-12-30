@@ -8,7 +8,7 @@
 const SHADERS = {
   front: [], density: [], dir_matmul: [], log10: [], gamut: [], glare_apply: [], print_spectral: [],
   scan_spectral: [], blur: [], accumulate: [], downsample: [], upsample_add: [], crop: [], finish: [],
-  grain: ['rng'], glare_gen: ['rng'],
+  grain: ['rng'], glare_gen: ['rng'], gray: [],
 };
 const SLOT = 256; // uniform buffer stride
 const SLOTS = 512;
@@ -18,6 +18,15 @@ const INNER = 16; // context kept for the small blurs after the couplers
 // exp(-r/L) as three Gaussians [amplitude, sigma/L]; spektrafilm 0.3.4.
 const EXP_FIT = [[0.1633, 0.5360], [0.6496, 1.5236], [0.1870, 2.7684]];
 
+/** How much of the grain's variance a 48 um round opening still sees after a
+ *  Gaussian blur of `s` um: 1 - exp(-q) (I0(q) + I1(q)), q = 24^2 / 2s^2. */
+export function seen(s) {
+  if (!(s > 0)) return 1;
+  const q = 24 ** 2 / (2 * s * s), n = 400;
+  let sum = 0;
+  for (let i = 0; i < n; i++) { const c = Math.cos(Math.PI * (i + 0.5) / n); sum += Math.exp(q * (c - 1)) * (1 + c); }
+  return 1 - sum / n;
+}
 const max3 = (v) => Math.max(v[0], v[1], v[2]);
 const scale3 = (v, k) => v.map((a) => a * k);
 
@@ -190,7 +199,7 @@ export class Engine {
           strength.map((a, i) => a * P.norm[i] * d / total)]));
       }
     }
-    if (opt.couplers) {
+    if (opt.couplers && c.dir) { // black and white film has none
       const { sizeUm, tailUm, tailWeight: w } = c.dirDiffusion, one = [1, 1, 1];
       P.dir.push([this.addBlur(px(scale3(one, sizeUm))), scale3(one, 1 - w)]);
       for (const [a, r] of EXP_FIT) P.dir.push([this.addBlur(px(scale3(one, tailUm * r))), scale3(one, a * w)]);
@@ -198,10 +207,12 @@ export class Engine {
     if (c.grain.active && opt.grain && opt.grainAmount > 0) {
       const g = c.grain;
       if (g.microSigmaNm * 0.001 / um > 0.05) P.note = 'grain micro-structure (pixels under 0.6 um) is not implemented';
+      // Kodak's figure for black and white is for the film itself: make up for the blur that follows.
+      const size = opt.grainAmount ** 2 * (c.gray ? 1 / seen(g.blurPx * um) : 1);
       for (const l of g.sublayers) {
         // Larger grains mean fewer of them: the noise grows with the
         // square root of the particle area, so amount 2 is twice the noise.
-        const npp = l.particlesPerUm2.map((v) => v * um * um / opt.grainAmount ** 2);
+        const npp = l.particlesPerUm2.map((v) => v * um * um / size);
         P.sub.push({ ...l, npp, blur: this.addBlur(l.densityMax.map((d, i) => g.dyeCloudUm * Math.sqrt(d / npp[i]))) });
       }
       P.grainBlur = this.addBlur([g.blurPx, g.blurPx, g.blurPx]);
@@ -228,6 +239,7 @@ export class Engine {
    * `window` {x, y, w, h} limits the work to a part of the image; every pixel
    * comes out the same as in a full render. `halationAmount` and `grainAmount`
    * scale spektrafilm's halation_amount and sqrt(particle_area_um2); 1 matches it.
+   * `tap` 'film' or 'paper' gives the density there instead of the picture, for the tests.
    * onTile({x, y, w, h, data}) receives RGBA8 (or float RGB) as soon as ready.
    */
   async render(source, options, onTile) {
@@ -350,6 +362,7 @@ export class Engine {
       film = b2;
     }
     await this.stage('grain');
+    if (opt.tap === 'film') return this.read(film, [w, cx, cy], t, opt, out, read);
 
     // 5. Enlarger and paper. Slide film has neither: it is looked at directly.
     const wl = c.tables.film_dyes[1] / 4;
@@ -357,6 +370,7 @@ export class Engine {
       this.pass('print_spectral', [[n], [wl], c.printNorm, 0, ...c.preflash, 0], [film, T.film_dyes, T.print_light, b1], n);
       density(b1, 'print_le', 'print_curves', b2, c.printGamma, n);
       await this.stage('print');
+      if (opt.tap === 'paper') return this.read(b2, [w, cx, cy], t, opt, out, read);
     }
 
     // 6. Scan of the print, or of the slide.
@@ -369,13 +383,23 @@ export class Engine {
     }
     const q = c.gamut, L = q.lightness;
     this.pass('gamut', [[n], [q.mode], [q.nL], [q.nH], ...q.knee, 0, ...(L ? [...L, 1] : [0, 0, 0, 0]), q.lWhite, q.lMin, q.lMax, 0], [T.cmax, b1], n);
+    // Black and white: rounding must not tint a pixel, so all three get the same number.
+    if (c.gray) this.pass('gray', [[n], 0, 0, 0], [b1], n);
     let soft = b2;
     if (P.unsharpBlur) this.blur(P.unsharpBlur, w, h, b1, b0, b2, [1, 1, 1], 0);
     else this.pass('accumulate', [[n], 0, 0, 0, 1, 1, 1, 0], [b1, b2], n);
     this.pass('finish', [[w], [t.x - cx], [t.y - cy], [t.w], [t.h], [opt.asFloat ? 1 : 0], P.unsharpBlur ? c.unsharp[1] : 0, 0],
       [b1, soft, out], t.w * t.h);
     await this.stage('scan + glare + sharpen');
+    return this.fetch(t, opt, out, read);
+  }
 
+  /** The tile's core of a working buffer, as it is. */
+  read(from, [w, cx, cy], t, opt, out, read) {
+    this.pass('crop', [[w], [t.x - cx], [t.y - cy], [t.w], [t.h], 0, 0, 0], [from, out], t.w * t.h);
+    return this.fetch(t, opt, out, read);
+  }
+  async fetch(t, opt, out, read) {
     const bytes = t.w * t.h * (opt.asFloat ? 12 : 4);
     this.enc ??= this.device.createCommandEncoder();
     this.enc.copyBufferToBuffer(out, 0, read, 0, bytes);

@@ -20,7 +20,7 @@ async function start() {
   const lap = (n) => { const now = performance.now(); times[n] = now - t; t = now; };
   post('status', { text: 'Loading Python (46 MB on the first visit)…' });
   const files = Promise.all(['engine/libraries.zip', 'engine/spektrafilm.zip'].map(bytes));
-  const own = Promise.all(['standins.py', 'strips.py', 'api.py', 'helpers.so'].map(async (n) => [n, await bytes(n)]));
+  const own = Promise.all(['standins.py', 'strips.py', 'bw.py', 'bw.json', 'api.py', 'helpers.so'].map(async (n) => [n, await bytes(n)]));
   files.catch(() => {}); own.catch(() => {}); // reported where they are awaited
   py = await loadPyodide({ indexURL: new URL('./engine/', import.meta.url).href });
   lap('Python');

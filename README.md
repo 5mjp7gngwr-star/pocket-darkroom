@@ -7,12 +7,15 @@ the device.
 
 **Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
 
-Version 1.0. Tested on an iPhone with Safari 27.2.
+Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer and has
+only been tested in Chrome so far.
 
 ## What it does
 
 - Opens DNG files: Apple ProRAW and Bayer raw, up to 48 megapixels.
 - 16 negative films on 8 papers, and 4 slide films.
+- Black and white: Kodak Tri-X 400 and Ilford HP5 Plus on Ilford Multigrade paper.
+  These are not part of spektrafilm; see "Black and white" below.
 - Exposure in third stops (±3), grain and halation, with a live preview. Your own presets.
 - Pinch to zoom, actual pixels, and hold to compare with the undeveloped photo.
 - Saves JPEG or TIFF, with the date the photo was taken, but no location or camera data.
@@ -93,6 +96,58 @@ What is replaced, all of it outside spektrafilm's files (`standins.py`, `strips.
 
 Not offered: `taps` and `debug.print_timings`, which inspect the program.
 
+## Black and white
+
+spektrafilm has no black and white film. The app adds Kodak Tri-X 400 (in D-76,
+8 minutes) and Ilford HP5 Plus, both printed on Ilford Multigrade RC Deluxe,
+grade 2. Black and white film only goes on that paper, and colour film never does.
+
+**Accurate here means matching the charts Kodak and Ilford publish, not a real
+roll of film.** Nobody measured a roll, a developer or a print for this. Measured
+on the density each engine really uses:
+
+| | Fast engine | Original |
+| --- | --- | --- |
+| Tri-X curve against Kodak's chart, 137 points, worst | 0.30% of the density range | 0.30% |
+| Multigrade curve against Ilford's chart, 35 points, worst | 0.78% | 0.79% |
+| Tri-X colour sensitivity, 400 to 650 nm, worst | 0.024 log units | 0.024 |
+| HP5 Plus curve against a second reading of Ilford's chart, worst | **1.45%** (goal: 1%) | **1.45%** |
+| Tri-X grain, RMS granularity (Kodak publishes 17) | 16.9 to 17.0 | 16.9 to 17.1 |
+| Pixels that are not neutral grey | 0 | 0 |
+
+- **HP5 Plus misses its goal.** Two people read the same small printed chart and
+  differ by up to 0.028 in density; 86% of the points are within 1%. Beyond the
+  chart's edges, in extreme highlights, both had to guess and differ by up to 0.27.
+- **HP5 Plus grain is an estimate.** Ilford does not publish it, so it gets the
+  figure of Tri-X.
+- What Kodak's chart does not show, highlights above density 2.1, is an
+  assumption in the source too. So are the neutral tone of film and paper.
+- There is one grade of paper, and no colour filters in front of the lens.
+- "Matches spektrafilm" is not shown, because there is nothing there to match.
+
+**In the fast engine** the film has one layer, and one grain pattern for all three
+colours. **Original** always works with three layers, so `web/original/bw.py` gives it
+the same layer three times with a third of the density each. Its files stay
+unmodified. These settings differ from its defaults for colour film:
+
+| Setting | Without it |
+| --- | --- |
+| `dir_couplers.active` off | Up to 85 of 255 off |
+| `apply_hanatos2025_adaptation_window` off | Stops with an error |
+| Same halation strength for all three layers | Up to 36 of 255 off |
+| Same light scatter for all three layers | Up to 12 of 255 off |
+| Same grain settings for all three layers, grains three times as large | Grain about 40% too weak |
+| `midscale_neutral_density` filled in | Refused by its own check; the value has no effect |
+| `neutral_print_filters_from_database` off, neutral filters 0 | Only a warning; the picture is the same |
+
+Grain is a little larger the larger the pixels are, to make up for the blur
+spektrafilm applies per pixel. Otherwise 12 megapixels would measure less than 17.
+
+With grain and glare off the two engines differ by 0.09 of 255 on average, and by
+38 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
+worst in a photo. That comes from Python's quick approximation of wide blurs (see
+"Known differences"); with exact blurs in its place the worst is 0.11.
+
 ## Save with Original
 
 The app's controls in the original's own settings. At their defaults nothing is sent.
@@ -104,6 +159,8 @@ The app's controls in the original's own settings. At their defaults nothing is 
 | Halation | `film_render.halation.halation_amount` | Yes |
 | Grain off | `film_render.grain.active` off | Yes |
 | Grain strength *g* | `film_render.grain.particle_area_um2` × *g*² | No such setting: grain size stands in, and the app says so |
+
+Black and white follows the same table, with its own grain size.
 
 Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
 areas of 12 pixels, with grain equally strong (1.00 to 1.02 times). Half a level
@@ -126,6 +183,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
 ## Build and test
 
     ./tools/build.sh                        # rebuilds web/pkg
+    python3 tools/bw_profiles.py            # rebuilds the black and white profiles from sources/
     node tools/bake.mjs                     # rebuilds the film and paper tables
     python3 tools/third_party.py            # refreshes web/THIRD_PARTY.txt
     ./tools/build_original.sh               # rebuilds web/original/helpers.so
@@ -149,6 +207,11 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     python tests/original.py preview OUT3                        # its preview, in every orientation
     node tests/original.test.mjs DNG/proraw_ljpeg_p6.dng SHOTS DNG/portrait.dng   # its page
     node tests/original-size.mjs PHOTO.dng SHOTS 3 6 12          # its time and memory
+    # black and white; HP5.json is ilford_hp5_plus_400.json from Spektrafilm for Android
+    python tests/black_white.py original OUT5 linear_prophoto.tif && node tests/black_white.mjs OUT5
+    python tests/black_white.py report OUT5 HP5.json             # also: needed OUT5
+    # is the colour output still that of an earlier version, byte for byte?
+    node tests/unchanged.mjs OLD_CHECKOUT DNG/portrait.dng && python tests/unchanged.py OLD_CHECKOUT
 
 ## Known differences from the Python reference
 
@@ -160,7 +223,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
   `print_exposure_compensation` off). With it on, as in spektrafilm's default,
   the print hides the change. At 0 the two are the same.
 - Grain micro-structure, which only acts on pixels under 0.6 µm, is missing.
-- Colour negative and slide films only; the original has no others. No lens corrections or Apple local tone map
+- No lens corrections or Apple local tone map
   from the DNG are applied.
 
 ## Credits and licences
@@ -173,6 +236,8 @@ manufacturer; film names are trademarks of their owners.
 | --- | --- | --- |
 | [spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.4, the simulation and the Python program | Andrea Volpato | GPLv3 |
 | Film and paper profiles, and the tables made from them | Andrea Volpato | CC BY-SA 4.0 (`web/data/SPEKTRAFILM_LICENSE.txt`; changes in `web/data/CHANGELOG.txt`) |
+| Kodak Tri-X 400 and Ilford Multigrade data, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9` | The spektrafilm-rs contributors | CC BY-SA 4.0 (originals in `sources/black-and-white`; changes in `web/data/CHANGELOG.txt`) |
+| Ilford HP5 Plus data, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | CC BY-SA 4.0 (the same) |
 | [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
 | [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
 

@@ -19,9 +19,11 @@ for f in sorted(d.glob("*.json"), key=lambda f: int(f.stem)):
     s = [np.diff(x.reshape(-1, B, B, 3), axis=2).std((1, 2)).mean(1) for x in (a, b)]
     flat = s[1] < np.quantile(s[1], .3)
     ratio = np.median(s[0][flat]) / np.median(s[1][flat])
+    tint = max(np.ptp(x, 2).max() for x in (a, b)) if look.get("film") in ("kodak_trix400_d76_8min", "ilford_hp5_plus") else 0
+    grey = f', black and white: colours differ by {tint:.0f} at most' if look.get('film', '')[-4:] in ('8min', 'plus') else ''
     bright = (b.mean() - a.mean())
-    ok = e.mean() < 1 and np.percentile(e, 99) < 3 and .85 < ratio < 1.15
+    ok = e.mean() < 1 and np.percentile(e, 99) < 3 and .85 < ratio < 1.15 and tint == 0
     bad += not ok
     print(f"{'ok  ' if ok else 'FAIL'} {', '.join(f'{k} {v:.3g}' if not isinstance(v, str) else v for k, v in look.items()) or 'all defaults':75} "
-          f"colour mean {e.mean():.2f} p99 {np.percentile(e, 99):.2f} dE2000, brightness {bright:+.2f} of 255, grain {ratio:.2f} x")
+          f"colour mean {e.mean():.2f} p99 {np.percentile(e, 99):.2f} dE2000, brightness {bright:+.2f} of 255, grain {ratio:.2f} x{grey}")
 sys.exit(bool(bad))

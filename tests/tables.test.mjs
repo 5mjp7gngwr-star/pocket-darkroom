@@ -13,6 +13,7 @@ let pairs = 0, bad = 0;
 for (const f of Object.keys(ix.films)) for (const p of Object.keys(ix.papers)) {
   const { slide } = ix.films[f];
   if (slide && p !== 'kodak_portra_endura') continue; // looked at directly; that paper is seen in the same light
+  if (!!ix.films[f].bw !== !!ix.papers[p].bw) continue; // black and white stays apart
   const c = wasm.calibrate(f, p, 0), a = JSON.parse(c.json), t = c.tables, [b, d] = await tablesFor(f, p);
   c.free();
   if (slide) {
@@ -28,5 +29,5 @@ for (const f of Object.keys(ix.films)) for (const p of Object.keys(ix.papers)) {
   pairs++; bad += !ok;
   if (!ok) console.log(`FAIL ${f} on ${p}`);
 }
-console.log(`${bad ? 'FAIL' : 'ok  '} prepared tables equal on-device calibration, bit for bit: ${pairs - bad} of ${pairs} film and paper pairs, slide films included`);
+console.log(`${bad ? 'FAIL' : 'ok  '} prepared tables equal on-device calibration, bit for bit: ${pairs - bad} of ${pairs} film and paper pairs, slide and black and white films included`);
 process.exit(bad ? 1 : 0);

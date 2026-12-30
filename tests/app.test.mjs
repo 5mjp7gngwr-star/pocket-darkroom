@@ -1,5 +1,5 @@
 // Uses the app like a person would:
-//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|files]    (all by default)
+//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|bw|bw2|files]    (all by default)
 // Leaves screenshots and the saved files in OUT_DIR for tests/files.py.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,7 +90,7 @@ if (part('looks')) {
 const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
-check(names.length === 20 && seen.size === 20, `${seen.size} films give ${seen.size} different pictures`);
+check(names.length === 22 && seen.size === 22, `${seen.size} films give ${seen.size} different pictures`);
 await after(() => page.click('#film [data-value=fujifilm_velvia_100]'));
 await tab('paper');
 await shot('4-slide');
@@ -100,7 +100,7 @@ await after(() => page.click('#film [data-value=kodak_vision3_500t]'));
 await tab('paper');
 await shot('4-paper');
 check(/2383.*suggested/.test(await page.textContent('#paper button:first-child')), 'the paper meant for the film is marked');
-const papers = await page.$$eval('#paper button', (b) => b.map((e) => e.dataset.value));
+const papers = await page.$$eval('#paper button:not([hidden])', (b) => b.map((e) => e.dataset.value));
 await tab('film');
 await after(() => page.click('#film [data-value=kodak_portra_400]'));
 await tab('paper');
@@ -258,6 +258,76 @@ const m = await page.evaluate(() => window.app.memory);
 console.log(`     memory while zoomed: GPU ${(m.gpu / 1e6).toFixed(0)}, WebAssembly ${(m.wasm / 1e6).toFixed(0)}, JavaScript ${(m.js / 1e6).toFixed(0)} MB`);
 }
 
+if (part('bw') || part('bw2')) {
+/** Pixels on screen whose three colours differ. The photo covers part of the stage; the rest is grey anyway. */
+const tinted = () => page.evaluate(async () => {
+  await new Promise((k) => { requestAnimationFrame(() => requestAnimationFrame(k)); });
+  const c = document.getElementById('photo'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) n += d[i] !== d[i + 1] || d[i] !== d[i + 2];
+  return n;
+});
+const text = (s) => page.textContent(s), hint = () => page.$eval('#hint > :not(.off)', (e) => e.textContent), film = (f) => page.click(`#film [data-value=${f}]`);
+const shownPapers = () => page.$$eval('#paper button:not([hidden])', (b) => b.map((e) => e.dataset.value).join());
+if (part('bw')) {
+check(await text('#bw-title') === 'Black and white (not part of spektrafilm)' && await page.$eval('#bw-title', (t) => { const b = []; for (let e = t.nextElementSibling; e; e = e.nextElementSibling) b.push(e.dataset.value); return b.join(); }) === 'kodak_trix400_d76_8min,ilford_hp5_plus', 'black and white has its own group, last in the row');
+await tab('paper');
+check(!(await shownPapers()).includes('mgrc') && (await shownPapers()).split(',').length === 8, 'colour film does not offer the black and white paper');
+await after(() => page.click('#paper [data-value=kodak_2383]'));
+await tab('film');
+const trix = await after(() => film('kodak_trix400_d76_8min'));
+await shot('15-bw-film');
+check(await text('#recipe') === 'Tri-X 400 · Multigrade RC Deluxe · 0 EV' && await page.isHidden('#match'), `chosen: ${await text('#recipe')}, without “Matches spektrafilm”`);
+check(await tinted() === 0, 'every pixel on screen is neutral grey');
+await tab('paper'); await shot('16-bw-paper');
+check(await shownPapers() === 'ilford_mgrc_deluxe_grade2' && await page.isVisible('#paper [data-value=ilford_mgrc_deluxe_grade2]'), 'black and white film only offers Multigrade');
+await tab('ev');
+const up = await after(() => slide(3)), down = await after(() => slide(-3));
+check(down.mean < trix.mean && trix.mean < up.mean && (await after(() => page.click('#reset'))).hash === trix.hash, `exposure: ${down.mean.toFixed(0)}, ${trix.mean.toFixed(0)}, ${up.mean.toFixed(0)}, and reset comes back`);
+for (const [t, v] of [['grain', 200], ['grain', 0], ['halation', 500], ['halation', 0]]) {
+  await tab(t);
+  const h = await hint();
+  check((await after(() => slide(v))).hash !== trix.hash && await tinted() === 0 && (await after(() => page.click('#reset'))).hash === trix.hash, `${t} ${v}% changes the picture, stays grey, resets. Hint: ${h}`);
+  check(!/matches spektrafilm|Red glow/.test(h), 'the hint is right for black and white');
+}
+}
+if (part('bw2')) {
+await tab('paper'); await after(() => page.click('#paper [data-value=kodak_2383]'));
+const portra = await look();
+await tab('film'); const hp5 = await after(() => film('ilford_hp5_plus'));
+await tab('grain'); await shot('17-hp5-grain');
+check(hp5.hash !== portra.hash && await tinted() === 0 && await hint() === 'Grain is an estimate. Ilford doesn’t publish it.', `HP5: ${await hint()}`);
+await page.click('#zoom'); await page.waitForTimeout(400); await settled();
+const sharp = await look();
+await shot('18-hp5-actual-pixels');
+check(await tinted() === 0 && (await view()).s === 1, 'actual pixels: neutral grey, grain included');
+const cb = await page.locator('#compare').boundingBox();
+await page.mouse.move(cb.x + 9, cb.y + 9); await page.mouse.down();
+const colour = await look(), was = await tinted();
+await page.mouse.up();
+check(colour.hash !== sharp.hash && was > 0 && (await look()).hash === sharp.hash, 'hold to compare shows the photo in colour, and comes back');
+await page.click('#zoom'); await page.waitForTimeout(400); await settled();
+await slide(150); await tab('ev'); await slide(1); await settled();
+const mine = await look();
+await tab('presets'); await page.click('#presets button:first-child');
+check(await page.getAttribute('#name', 'placeholder') === 'HP5 Plus on Multigrade RC Deluxe', 'preset: named after film and paper');
+await page.fill('#name', 'Street'); await page.click('#naming-form [value=save]');
+await tab('film'); await after(() => film('kodak_portra_400'));
+check(await text('#recipe') === 'Portra 400 · 2383 · +⅓ EV', `back to colour, the paper from before returns: ${await text('#recipe')}`);
+await tab('presets');
+check((await after(() => page.click('#presets button:nth-child(2)'))).hash === mine.hash && await text('#recipe') === 'HP5 Plus · Multigrade RC Deluxe · +⅓ EV', 'the preset brings back exactly the same picture');
+await page.reload();
+await page.waitForFunction(() => window.app?.presets.length === 1);
+check(await page.evaluate(() => window.app.presets[0].look.paper === 'ilford_mgrc_deluxe_grade2'), 'and survives a restart');
+await page.setInputFiles('#file', dng); await settled();
+await tab('film'); await after(() => film('ilford_hp5_plus')); await tab('film'); await after(() => film('fujifilm_velvia_100'));
+check(await text('#recipe') === 'Velvia 100 · Slide · 0 EV' && await page.evaluate(() => window.app.look.paper) === 'kodak_portra_endura', 'then a slide film');
+await page.click('#about'); await page.locator('#bw-credits').scrollIntoViewIfNeeded(); await shot('19-credits');
+check(/Negs.*FLX Film Lab.*not a real roll/s.test(await text('#bw-credits')), 'About credits the sources');
+await page.click('#info-close');
+}
+}
+
 if (part('files')) {
 await page.click('#zoom');
 await page.waitForTimeout(300);
@@ -330,6 +400,8 @@ await settled();
 check((await look()).hash === first.hash, 'offline: starts, opens the photo and gives the same picture');
 const c200 = await after(() => page.click('#film [data-value=fujifilm_c200]'));
 check(c200.hash !== first.hash, 'offline: a film that was never used before works');
+const offlineBW = await after(() => page.click('#film [data-value=ilford_hp5_plus]'));
+check(![c200.hash, first.hash].includes(offlineBW.hash) && await page.textContent('#recipe') === 'HP5 Plus · Multigrade RC Deluxe · 0 EV', 'offline: black and white works too');
 await page.goto(`${url}web/test.html`);
 await page.waitForFunction(() => window.ready);
 check(true, 'offline: the speed test page opens');

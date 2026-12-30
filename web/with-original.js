@@ -12,9 +12,10 @@ const GRAIN_AREA = 0.2; // spektrafilm's own film_render.grain.particle_area_um2
 /**
  * The app's look in spektrafilm's own settings; tests/match.mjs checks that the
  * results agree. A control at its default changes nothing.
+ * `bwArea`: the grain size of a black and white film in the fast engine.
  * `notes` tells the user where there is no exact equivalent.
  */
-export function originalSettings(look, slide) {
+export function originalSettings(look, slide, bwArea) {
   const changes = {}, notes = [];
   if (look.ev) {
     changes['camera.exposure_compensation_ev'] = look.ev;
@@ -25,11 +26,13 @@ export function originalSettings(look, slide) {
   if (!look.grain) changes['film_render.grain.active'] = false;
   else if (look.grain !== 1) {
     // Noise grows with the square root of the grain size.
-    const area = Number((GRAIN_AREA * look.grain ** 2).toPrecision(6)), percent = Math.round(look.grain * 100);
+    const usual = bwArea ? 3 * bwArea : GRAIN_AREA; // original/bw.py says why three times
+    const area = Number((usual * look.grain ** 2).toPrecision(6)), percent = Math.round(look.grain * 100);
     changes['film_render.grain.particle_area_um2'] = area;
-    notes.push(`Grain ${percent}% has no exact equivalent: the original has no grain strength setting. It will use its grain size instead, ${Number(area.toPrecision(3))} instead of ${GRAIN_AREA} square micrometres, which gives grain about as strong as in the preview.`);
+    notes.push(`Grain ${percent}% has no exact equivalent: the original has no grain strength setting. It will use its grain size instead, ${Number(area.toPrecision(3))} instead of ${Number(usual.toPrecision(3))} square micrometres, which gives grain about as strong as in the preview.`);
   }
   if (look.grain) notes.push('Original’s grain is the same every time you save, but it won’t match the preview speck for speck.');
+  if (bwArea) notes.push('Black and white is not part of spektrafilm. Its unmodified program develops this film with this app’s own data.');
   if (!slide) notes.push('Paper glare is random, so it differs a little each time.');
   return { changes, notes };
 }

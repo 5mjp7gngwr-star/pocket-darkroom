@@ -7,6 +7,7 @@ import typing
 import numpy as np
 from PIL import Image
 
+import bw
 import strips
 from spektrafilm.runtime.params_builder import digest_params, init_params
 
@@ -25,7 +26,10 @@ HIDDEN = {"film", "print", "taps", "debug.print_timings"}
 
 def defaults(film, paper):
     """spektrafilm's settings for this film and paper, as its own interface sets them."""
-    params = digest_params(init_params(film, paper))
+    if bw.has(film):
+        params = bw.equal(digest_params(bw.no_filters(bw.params(film, paper))), film)
+    else:
+        params = digest_params(init_params(film, paper))
     params.io.scan_film = bool(params.film.is_positive)  # slide film is scanned, not printed
     return params
 
@@ -68,10 +72,12 @@ def _set(node, path, value):
     return node
 
 
-def settings(film, paper, changes):
+def settings(film, paper, changes, size=None):
     params = defaults(film, paper)
     for path, value in changes.items():
         _set(params, path, value)
+    if size and bw.has(film):
+        params = bw.make_up(params, *size)
     return digest_params(params, apply_stocks_specifics=False)  # as the interface does for later changes
 
 
@@ -92,12 +98,14 @@ class Photo:
 def develop(photo, film, paper, changes, tick, opened, sink, pulse=lambda: None):
     """Hands the picture to sink in 8-bit strips, cut to 8 bits the way spektrafilm's own file writer does."""
     frame, photo.frame, photo.part, photo.flat = photo.frame, None, None, None
-    params = settings(film, paper, json.loads(changes))
+    params = settings(film, paper, json.loads(changes), (frame.h, frame.w))
 
     _samples.clear()
     strips.pulse = pulse
 
     def eight(y, strip):
+        if bw.has(film):
+            strip = bw.grey(strip)
         rgb = (np.clip(strip, 0, 1) * 255.0).astype(np.uint8)
         _samples.append(rgb[-y % EVERY[0]::EVERY[0], ::EVERY[1]].copy())
         sink(y, rgb.reshape(-1).data)

@@ -62,6 +62,8 @@ def cases():
     grain = {"grain": {}, "grain, whole layers": {g + "sublayers_active": False, g + "n_sub_layers": 2}, "grain coarse": {g + "particle_area_um2": 1., g + "blur": 0., g + "blur_dye_clouds_um": 0.},
              "grain wide blur": {g + "blur": 2.6, g + "blur_dye_clouds_um": 9.}}
     c += [(n, p4, end, {**STILL, g + "active": True, **s}) for n, s in grain.items()]
+    bw = "ilford_mgrc_deluxe_grade2"  # not spektrafilm's own: original/bw.py
+    c += [("black and white, Tri-X", "kodak_trix400_d76_8min", bw, STILL), ("black and white, HP5, grain", "ilford_hp5_plus", bw, {**STILL, g + "active": True})]
     c += [("grain on slide", "fujifilm_provia_100f", end, {**STILL, g + "active": True})]
     return [{"id": i, "name": n, "film": f, "paper": p, "changes": {**SMALL, **s}} for i, (n, f, p, s) in enumerate(c)]
 

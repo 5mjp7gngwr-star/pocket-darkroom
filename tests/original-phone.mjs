@@ -8,7 +8,7 @@ const read = (f) => new Uint8Array(fs.readFileSync(f));
 const { loadPyodide } = await import(`${web}/engine/pyodide.mjs`);
 const py = await loadPyodide({ indexURL: `${web}/engine/` });
 for (const f of ['libraries', 'spektrafilm']) py.unpackArchive(read(`${web}/engine/${f}.zip`), 'zip', { extractDir: LIB });
-for (const f of ['standins.py', 'strips.py', 'api.py', 'helpers.so']) py.FS.writeFile(`${HOME}/${f}`, read(`${web}/${f}`));
+for (const f of ['standins.py', 'strips.py', 'bw.py', 'bw.json', 'api.py', 'helpers.so']) py.FS.writeFile(`${HOME}/${f}`, read(`${web}/${f}`));
 await py.runPythonAsync(`
 import warnings; warnings.simplefilter("ignore")
 import standins; standins.install("${HOME}/helpers.so")

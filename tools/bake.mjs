@@ -18,16 +18,20 @@ const FILMS = ['kodak_portra_400', 'kodak_portra_160', 'kodak_portra_800', 'koda
 const SLIDES = ['kodak_ektachrome_100', 'kodak_kodachrome_64', 'fujifilm_velvia_100', 'fujifilm_provia_100f'];
 const PAPERS = ['kodak_portra_endura', 'kodak_supra_endura', 'kodak_ultra_endura', 'kodak_endura_premier', 'kodak_ektacolor_edge',
   'fujifilm_crystal_archive_typeii', 'kodak_2383', 'kodak_2393'];
+// Black and white film on its own paper, last for the same reason.
+const BW = ['kodak_trix400_d76_8min', 'ilford_hp5_plus'], BW_PAPER = 'ilford_mgrc_deluxe_grade2';
 // What each calibration result depends on; anything unexpected stops the bake.
-const FILM = ['tc_lut', 'film_curves', 'film_curves_0', 'film_dyes', 'layer_axis', 'layer_curves'], FILM_META = ['dir', 'grain', 'halation', 'rgbToXyz'];
+const FILM = ['tc_lut', 'film_curves', 'film_curves_0', 'film_dyes', 'layer_axis', 'layer_curves'], FILM_META = ['dir', 'grain', 'halation', 'rgbToXyz', 'gray'];
 const PAPER = ['print_curves', 'print_dyes', 'view_light'], PAPER_META = ['xyzToRgb', 'glare'];
 const PAIR = ['print_light'], PAIR_META = ['printNorm', 'stocks'];
 
 for (const f of ['filters/neutral_print_filters.json', 'luts/spectral_upsampling/irradiance_xy_tc.npy']) wasm.put_file(f, read(`data/${f}`));
-const info = {};
-for (const n of [...FILMS, ...PAPERS, ...SLIDES]) {
+const info = {}, grain = {};
+for (const n of [...FILMS, ...PAPERS, ...SLIDES, ...BW, BW_PAPER]) {
   const b = read(`data/profiles/${n}.json`);
-  info[n] = JSON.parse(b).info;
+  const profile = JSON.parse(b);
+  info[n] = profile.info;
+  grain[n] = profile.pocket_darkroom?.grain_area_um2;
   wasm.put_file(`profiles/${n}.json`, b);
 }
 class Pack {
@@ -49,13 +53,13 @@ const same = (o, k, v) => {
   if (k in o && JSON.stringify(o[k]) !== JSON.stringify(v)) throw new Error(`${k} varies unexpectedly`);
   o[k] = v;
 };
-const shared = new Pack(), out = { license: 'Derived from the spektrafilm profiles by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, licensed CC BY-SA 4.0. Modified: see CHANGELOG.txt.', common: {}, films: {}, papers: {}, pairs: {} };
+const shared = new Pack(), out = { license: 'Derived from the spektrafilm profiles by Andrea Volpato, https://github.com/andreavolpato/spektrafilm, licensed CC BY-SA 4.0. Modified, and black and white added from other sources: see CHANGELOG.txt.', common: {}, films: {}, papers: {}, pairs: {} };
 fs.mkdirSync(new URL('data/film/', web), { recursive: true });
-for (const f of FILMS) {
-  const pack = new Pack(), F = out.films[f] = { name: info[f].name, cine: info[f].use === 'cine', paper: info[f].target_print, meta: {} };
+function negative(f, papers, more = {}) {
+  const pack = new Pack(), F = out.films[f] = { name: info[f].name, cine: info[f].use === 'cine', paper: info[f].target_print, ...more, meta: {} };
   out.pairs[f] = {};
-  for (const p of PAPERS) {
-    const P = out.papers[p] ??= { name: info[p].name, film: info[p].support === 'film', meta: {} };
+  for (const p of papers) {
+    const P = out.papers[p] ??= { name: info[p].name, film: info[p].support === 'film', ...(more.bw && { bw: true }), meta: {} };
     const c = wasm.calibrate(f, p, 0), cal = JSON.parse(c.json), t = c.tables;
     c.free();
     const pair = out.pairs[f][p] = {};
@@ -70,6 +74,7 @@ for (const f of FILMS) {
   pack.save(`data/film/${f}.bin`);
   F.tables = pack.json();
 }
+for (const f of FILMS) negative(f, PAPERS);
 for (const f of SLIDES) {
   // A paper seen in the same light supplies what the scan needs: light and output colours.
   const p = PAPERS.find((n) => info[n].viewing_illuminant === info[f].viewing_illuminant);
@@ -89,7 +94,8 @@ for (const f of SLIDES) {
   pack.save(`data/film/${f}.bin`);
   F.tables = pack.json();
 }
+for (const f of BW) negative(f, [BW_PAPER], { bw: true, grainArea: grain[f] });
 shared.save('data/tables.bin');
 out.tables = shared.json();
 fs.writeFileSync(new URL('data/tables.json', web), JSON.stringify(out));
-console.log(`${FILMS.length} negative and ${SLIDES.length} slide films, ${PAPERS.length} papers, shared ${(shared.at * 4 / 1024).toFixed(0)} KB`);
+console.log(`${FILMS.length} negative and ${SLIDES.length} slide films, ${BW.length} black and white, ${PAPERS.length + 1} papers, shared ${(shared.at * 4 / 1024).toFixed(0)} KB`);
