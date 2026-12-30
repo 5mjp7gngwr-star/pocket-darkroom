@@ -173,9 +173,9 @@ readings. Where there are two figures, the first is the fast engine, the second 
 | --- | --- | --- | --- | --- |
 | Curve against the maker's chart, worst | 1% of the density range | 0.02% (against the estimate) | 0.57%, 0.56% | 0.31%, 0.32% |
 | Colour sensitivity, worst | 0.03 log units | 0.012 | 0.009 | 0.009 |
-| Sharpness, 48 megapixels, worst | 5% | 3.2%, 3 to 112 cycles/mm | 1.7%, 3 to 85 | 1.1%, 1.2%, 2.4 to 71 |
-| Sharpness, 12 megapixels, up to 36 cycles/mm, worst | 5% | 3.2% | 1.1%, 1.3% | 2.1% |
-| The same at 43 and 50 cycles/mm | 5% | −0.5%, +3.2% | **+5.2%, +14.1%: missed** | **+5.5%, +13.5%: missed** |
+| Sharpness, 48 megapixels, worst | 5% | 3.2%, 3 to 112 cycles/mm | 3.0%, 3 to 85 | 2.1%, 2.2%, 2.4 to 71 |
+| Sharpness, 12 megapixels, up to 36 cycles/mm, worst | 5% | 3.2% | 3.5% | 4.8% |
+| The same at 43 and 50 cycles/mm | 5% | −0.5%, +3.2% | **+9.7%, +20.2%: missed** | **+9.3%, +18.5%: missed** |
 | Grain, RMS, and the published figure | 3% | 7.9 to 8.0, 8 | 13.9 to 14.1, 14 | 14.0, 14 |
 | Pixels that are not neutral grey | 0 | 0 | 0 | 0 |
 | The two engines, grain and glare off, mean and worst of 255 | | 0.04, 15 | 0.10, 16 | 0.05, 7 |

@@ -90,7 +90,7 @@ if (part('looks')) {
 const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
-check(names.length === 22 && seen.size === 22, `${seen.size} films give ${seen.size} different pictures`);
+check(names.length === 25 && seen.size === 25, `${seen.size} films give ${seen.size} different pictures`);
 await after(() => page.click('#film [data-value=fujifilm_velvia_100]'));
 await tab('paper');
 await shot('4-slide');
