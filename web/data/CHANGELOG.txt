@@ -19,7 +19,9 @@ Sources: Negs, https://github.com/bobbygeo/negs, commit 9c77ee9, by the
          spektrafilm-rs contributors (Codex-assisted), 2026
          FLX Film Lab, https://github.com/felixjablonka/flx-film-lab, commit
          84b2260, Copyright (c) 2026 Felix Jablonka
-         Both licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+         HP5 Plus in Negs is from Fotufilm, https://fotufilm.com, Copyright
+         2026 MUAStudio Inc., converted for Negs by Noah Haasis
+         All licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
          The changed files are licensed the same way.
 
 Changes, December 2026, all made by tools/bw_profiles.py:
@@ -31,9 +33,14 @@ profiles/kodak_trix400_d76_8min.json
 profiles/ilford_mgrc_deluxe_grade2.json
     (Negs)       "Grade 2 (experimental)" left out of the name.
 profiles/ilford_hp5_plus.json
-    (FLX)        The same layer was stored three times with a third of the
-                 density each: now once, with all of it. target_print renamed to
-                 the paper above.
+    (Negs)       Only the first of its three development times, 6.5 minutes, with
+                 its base density and curve model. The others are estimates.
+                 The curve moved by +0.0906 log exposure, so that the speed point
+                 (0.10 above base) is 1.007 below mid-grey, as in FLX Film Lab's
+                 profile. The third and fourth of its four grain layers joined.
+                 Fields spektrafilm does not know left out.
+    (FLX)        The colour sensitivity, stored there as three identical columns,
+                 now once. It replaces the one from Negs.
 All three        Exposure steps written with full precision (they differ by less
                  than 0.0000000001). A "pocket_darkroom" entry added, with these
                  changes and the size of the grain. The size was chosen so that

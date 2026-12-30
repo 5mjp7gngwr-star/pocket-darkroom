@@ -32,10 +32,16 @@ What was changed is in `data/CHANGELOG.txt`; the unmodified files are in
   (grade 2): new preparations by the spektrafilm-rs contributors
   (Codex-assisted), 2026, from Negs, <https://github.com/bobbygeo/negs>,
   commit `9c77ee9`.
-- Ilford HP5 Plus: Copyright (c) 2026 Felix Jablonka, from FLX Film Lab,
-  <https://github.com/felixjablonka/flx-film-lab>, commit `84b2260`.
+- Ilford HP5 Plus, film curve: Copyright 2026 MUAStudio Inc., from Fotufilm,
+  <https://fotufilm.com>, <https://github.com/DhaliwalX/fotufilm-engine>, commit
+  `96623ba`; converted for Negs by Noah Haasis and taken from there, same commit
+  as above.
+- Ilford HP5 Plus, colour sensitivity: Copyright (c) 2026 Felix Jablonka, from
+  FLX Film Lab, <https://github.com/felixjablonka/flx-film-lab>, commit `84b2260`.
+  It is an interpretation, because Ilford's chart has no labelled scale.
+- The grain of HP5 Plus is this app's estimate: Ilford does not publish it.
 
-Both use the profile format and film model of spektrafilm by Andrea Volpato.
+All use the profile format and film model of spektrafilm by Andrea Volpato.
 They were read from charts published by Kodak and by HARMAN technology (Ilford),
 who keep their rights in those charts and have not endorsed this app.
 The HP5 Plus curve was compared with a separate reading in Spektrafilm for

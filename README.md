@@ -7,8 +7,8 @@ the device.
 
 **Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
 
-Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer and has
-only been tested in Chrome so far.
+Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer
+and has not been tested on an iPhone yet, only in Chrome.
 
 ## What it does
 
@@ -111,13 +111,17 @@ on the density each engine really uses:
 | Tri-X curve against Kodak's chart, 137 points, worst | 0.30% of the density range | 0.30% |
 | Multigrade curve against Ilford's chart, 35 points, worst | 0.78% | 0.79% |
 | Tri-X colour sensitivity, 400 to 650 nm, worst | 0.024 log units | 0.024 |
-| HP5 Plus curve against a second reading of Ilford's chart, worst | **1.45%** (goal: 1%) | **1.45%** |
+| HP5 Plus curve against a second reading of Ilford's chart, worst | 0.38% | 0.38% |
 | Tri-X grain, RMS granularity (Kodak publishes 17) | 16.9 to 17.0 | 16.9 to 17.1 |
+| HP5 Plus grain, set to the same 17 as an estimate | 16.9 to 17.0 | 17.1 |
 | Pixels that are not neutral grey | 0 | 0 |
 
-- **HP5 Plus misses its goal.** Two people read the same small printed chart and
-  differ by up to 0.028 in density; 86% of the points are within 1%. Beyond the
-  chart's edges, in extreme highlights, both had to guess and differ by up to 0.27.
+- **HP5 Plus is made from two sources.** Its curve (ILFOTEC HC 1+31, 6.5 minutes)
+  comes from Negs, whose data is from Fotufilm by MUAStudio Inc. Its colour
+  sensitivity comes from FLX Film Lab and is an interpretation, because Ilford's
+  chart has no labelled scale.
+- Beyond the edges of Ilford's chart, in extreme highlights, every source has to
+  guess. There the two readings of HP5 Plus differ by up to 0.29 in density.
 - **HP5 Plus grain is an estimate.** Ilford does not publish it, so it gets the
   figure of Tri-X.
 - What Kodak's chart does not show, highlights above density 2.1, is an
@@ -144,7 +148,7 @@ Grain is a little larger the larger the pixels are, to make up for the blur
 spektrafilm applies per pixel. Otherwise 12 megapixels would measure less than 17.
 
 With grain and glare off the two engines differ by 0.09 of 255 on average, and by
-38 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
+37 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
 worst in a photo. That comes from Python's quick approximation of wide blurs (see
 "Known differences"); with exact blurs in its place the worst is 0.11.
 In the browser, Original gives the same black and white pixels as on a desktop
@@ -241,7 +245,8 @@ manufacturer; film names are trademarks of their owners.
 | [spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.4, the simulation and the Python program | Andrea Volpato | GPLv3 |
 | Film and paper profiles, and the tables made from them | Andrea Volpato | CC BY-SA 4.0 (`web/data/SPEKTRAFILM_LICENSE.txt`; changes in `web/data/CHANGELOG.txt`) |
 | Kodak Tri-X 400 and Ilford Multigrade data, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9` | The spektrafilm-rs contributors | CC BY-SA 4.0 (originals in `sources/black-and-white`; changes in `web/data/CHANGELOG.txt`) |
-| Ilford HP5 Plus data, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | CC BY-SA 4.0 (the same) |
+| Ilford HP5 Plus curve, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9`, whose data is from [Fotufilm](https://github.com/DhaliwalX/fotufilm-engine) | MUAStudio Inc. | CC BY-SA 4.0 (the same) |
+| Ilford HP5 Plus colour sensitivity, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | CC BY-SA 4.0 (the same) |
 | [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
 | [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
 

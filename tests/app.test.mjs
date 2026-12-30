@@ -322,8 +322,8 @@ check(await page.evaluate(() => window.app.presets[0].look.paper === 'ilford_mgr
 await page.setInputFiles('#file', dng); await settled();
 await tab('film'); await after(() => film('ilford_hp5_plus')); await tab('film'); await after(() => film('fujifilm_velvia_100'));
 check(await text('#recipe') === 'Velvia 100 · Slide · 0 EV' && await page.evaluate(() => window.app.look.paper) === 'kodak_portra_endura', 'then a slide film');
-await page.click('#about'); await page.locator('#bw-credits').scrollIntoViewIfNeeded(); await shot('19-credits');
-check(/Negs.*FLX Film Lab.*not a real roll/s.test(await text('#bw-credits')), 'About credits the sources');
+await page.click('#about'); await page.locator('#bw-accuracy').scrollIntoViewIfNeeded(); await shot('19-credits');
+check(/Negs.*Fotufilm by MUAStudio Inc\..*FLX Film Lab/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /not a real roll.*interpretation.*estimate/s.test(await text('#bw-accuracy')), 'About credits the sources and says what accurate means');
 await page.click('#info-close');
 }
 }

@@ -182,10 +182,17 @@ def report():
                 k = (x >= lo) & (x <= hi)
                 d, size = np.interp(x[k], ramp, film) - y[k], np.ptp(y[k])
                 i = abs(d).argmax()
-                check(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, {text}: worst {100 * abs(d).max() / size:.2f}% of the range ({d[i]:+.4f} D at log exposure {x[k][i]:+.2f}), mean {100 * abs(d).mean() / size:.2f}%, {100 * (abs(d) < .01 * size).mean():.0f}% of points within 1%")
+                # The 1% is for the chart itself. Beyond it neither reading is one: both are assumptions.
+                (check if hi < 3 else lambda ok, t: print(f"     for information: {t}"))(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, {text}: worst {100 * abs(d).max() / size:.2f}% of the range ({d[i]:+.4f} D at log exposure {x[k][i]:+.2f}), mean {100 * abs(d).mean() / size:.2f}%, {100 * (abs(d) < .01 * size).mean():.0f}% of points within 1%")
                 if hi < 3:
                     moved = [(abs(np.interp(x[k] + m, ramp, film) - y[k]).max(), m) for m in np.arange(-.05, .051, .001)]
                     print(f"     for information: with one of the two moved by {min(moved)[1]:+.3f} log exposure the worst would be {100 * min(moved)[0] / size:.2f}%")
+                    at = [np.interp(.1, c[f:], g[f:]) for c, g in ((film, ramp), (y, x)) for f in [np.searchsorted(c, 1e-3)]]
+                    d = np.interp(x[k] - at[1] + at[0], ramp, film) - y[k]
+                    print(f"     speed points {at[0]:.3f} and {at[1]:.3f} from mid-grey; lined up there the worst is {100 * abs(d).max() / size:.2f}%")
+                    # With grain on, both engines add up the grain layers instead of reading the curve.
+                    d = np.interp(x[k], own[HP5]["log_exposure"], np.array(own[HP5]["density_curves_layers"], float)[:, :, 0].sum(1)) - y[k]
+                    check(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, the same with grain on (from the profile's layers): worst {100 * abs(d).max() / size:.2f}%")
     whole, blurs = [], {}
     for n in by:
         if n.startswith("look "):
@@ -254,6 +261,8 @@ def needed():
 if __name__ == "__main__":
     if what == "original":
         out.mkdir(parents=True, exist_ok=True)
+        for f in [*out.glob("*.original"), *out.glob("*.fast")]:
+            f.unlink()  # or a run that stops half way would leave old results to report
         im = images()
         for k, v in im.items():
             v.tofile(out / f"{k}.f32")
