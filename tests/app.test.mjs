@@ -296,7 +296,7 @@ await tab('paper'); await after(() => page.click('#paper [data-value=kodak_2383]
 const portra = await look();
 await tab('film'); const hp5 = await after(() => film('ilford_hp5_plus'));
 await tab('grain'); await shot('17-hp5-grain');
-check(hp5.hash !== portra.hash && await tinted() === 0 && await hint() === 'Grain is an estimate. Ilford doesn’t publish it.', `HP5: ${await hint()}`);
+check(hp5.hash !== portra.hash && await tinted() === 0 && await hint() === 'Grain and sharpness are estimates. Ilford doesn’t publish them.', `HP5: ${await hint()}`);
 await page.click('#zoom'); await page.waitForTimeout(400); await settled();
 const sharp = await look();
 await shot('18-hp5-actual-pixels');
@@ -323,7 +323,7 @@ await page.setInputFiles('#file', dng); await settled();
 await tab('film'); await after(() => film('ilford_hp5_plus')); await tab('film'); await after(() => film('fujifilm_velvia_100'));
 check(await text('#recipe') === 'Velvia 100 · Slide · 0 EV' && await page.evaluate(() => window.app.look.paper) === 'kodak_portra_endura', 'then a slide film');
 await page.click('#about'); await page.locator('#bw-accuracy').scrollIntoViewIfNeeded(); await shot('19-credits');
-check(/Negs.*Fotufilm by MUAStudio Inc\..*FLX Film Lab/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /not a real roll.*interpretation.*estimate/s.test(await text('#bw-accuracy')), 'About credits the sources and says what accurate means');
+check(/Negs.*Fotufilm by MUAStudio Inc\..*FLX Film Lab/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /not a real roll.*interpretation.*grain and sharpness are estimates/s.test(await text('#bw-accuracy')), 'About credits the sources and says what accurate means');
 await page.click('#info-close');
 }
 }

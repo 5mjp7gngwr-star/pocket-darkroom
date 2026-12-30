@@ -22,6 +22,26 @@ NOTES = {
     "ilford_hp5_plus": "An estimate: Ilford publishes no granularity, so this is Tri-X's.",
 }
 
+# Sharpness, fitted by FLX Film Lab (tools/bake/bw_mtf.py, commit 84b2260) to the MTF
+# chart of Tri-X in Kodak's F-4017: light scatters in the emulsion, which blurs, and
+# development by-products hold back their surroundings, which sharpens edges.
+# `tests/black_white.py` measures the result. EDGE is what the film's own by-products
+# take off a faint detail at mid-grey: FLX's coupler gamma 0.27231 times the slope of
+# its Tri-X curve, 0.60946. Divided by the slope of another curve it is that film's gamma.
+SCATTER_UM, EDGE, EDGE_UM = 3.956830714776417, 0.1659643257477605, 45.78921954257854
+SHARPNESS = {
+    "kodak_trix400_d76_8min": "Fitted by FLX Film Lab to Kodak's MTF chart (F-4017).",
+    "ilford_hp5_plus": "An estimate: Ilford publishes no MTF, so this is Tri-X's.",
+}
+
+
+def slope(p):
+    """Of the film curve at mid-grey, in density per tenfold exposure."""
+    x, y = p["data"]["log_exposure"], [r[0] for r in p["data"]["density_curves"]]
+    i = next(i for i, v in enumerate(x) if v > 0)
+    at = [(y[k + 1] - y[k - 1]) / (x[k + 1] - x[k - 1]) for k in (i - 1, i)]
+    return at[0] + (at[1] - at[0]) * -x[i - 1] / (x[i] - x[i - 1])
+
 
 def one(rows):
     """The first of several identical columns, as a column."""
@@ -102,7 +122,9 @@ for path, change in (("negs/kodak_trix400_d76_8min", trix), ("negs/ilford_hp5_pl
     p["pocket_darkroom"] = p.get("pocket_darkroom", {}) | {"changes": f"Changed for Pocket Darkroom, December 2026: {note}. See CHANGELOG.txt."}
     stock = p["info"]["stock"]
     if stock in NOTES:
-        p["pocket_darkroom"] |= {"grain_area_um2": GRAIN[stock], "grain_basis": NOTES[stock]}
+        p["pocket_darkroom"] |= {"grain_area_um2": GRAIN[stock], "grain_basis": NOTES[stock],
+                                 "scatter_um": SCATTER_UM, "edge_gamma": round(EDGE / slope(p), 6), "edge_um": EDGE_UM,
+                                 "sharpness_basis": SHARPNESS[stock]}
     out[stock] = p
 files = {web / f"data/profiles/{k}.json": v for k, v in out.items()} | {web / "original/bw.json": out}
 for path, v in files.items():

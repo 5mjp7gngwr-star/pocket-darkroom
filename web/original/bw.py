@@ -10,6 +10,7 @@ import copy
 import dataclasses
 import functools
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -61,7 +62,6 @@ def params(film, paper):
 def equal(p, film):
     """After digest_params has set what spektrafilm sets for each colour film."""
     r = p.film_render
-    r.dir_couplers.active = False  # these belong to colour development
     # Spectral fits these films do not have.
     p.settings.apply_hanatos2025_adaptation_window = False
     for part in (r.halation, r.grain):  # every per-colour setting takes the first one's value
@@ -69,8 +69,20 @@ def equal(p, film):
             v = getattr(part, f.name)
             if isinstance(v, tuple) and len(v) == 3 and f.name != "particle_scale_layers":
                 setattr(part, f.name, (v[0],) * 3)
+    own = _stocks()[film]["pocket_darkroom"]
+    # One layer scatters light one way.
+    r.halation.scatter_core_um = (own["scatter_um"],) * 3
+    r.halation.scatter_tail_um = r.halation.scatter_tail_weight = (0.0,) * 3
+    # There are no couplers, but the by-products of development act the same within the
+    # layer: they sharpen edges. Between the layers nothing passes; they are one.
+    d = r.dir_couplers
+    d.active = True
+    d.gamma_samelayer_rgb = (own["edge_gamma"],) * 3
+    d.gamma_interlayer_r_to_gb = d.gamma_interlayer_g_to_rb = d.gamma_interlayer_b_to_rg = (0.0, 0.0)
+    d.diffusion_size_um = own["edge_um"]
+    d.diffusion_tail_um = d.diffusion_tail_weight = 0.0
     # Three layers each draw their own grain, which evens out: grains three times as large make up for it.
-    r.grain.particle_area_um2 = 3 * _stocks()[film]["pocket_darkroom"]["grain_area_um2"]
+    r.grain.particle_area_um2 = 3 * own["grain_area_um2"]
     r.grain.blur_dye_clouds_um /= 3 ** .5  # this blur widens with the grains, which must not show
     return p
 
@@ -82,10 +94,31 @@ def no_filters(p):
     return p
 
 
+def sampled(s):
+    """A blur narrower than about a pixel is too weak once it is worked out pixel by pixel.
+    This is the width that blurs detail four pixels long as much as `s` pixels should.
+    The same is in engine.js."""
+    if not 0 < s <= 2:
+        return s
+    def left(v):
+        k = [2 * math.exp(-i * i / (2 * v * v)) for i in range(1, int(3 * v + .5) + 1)]
+        return (1 + sum(x * (0, -1, 0, 1)[i % 4] for i, x in enumerate(k))) / (1 + sum(k))
+    want = math.exp(-(math.pi * s / 2) ** 2 / 2)
+    a, b = s, s + 1
+    for _ in range(40):
+        m = (a + b) / 2
+        a, b = (m, b) if left(m) > want else (a, m)
+    return b
+
+
 def make_up(p, height, width):
-    """Kodak's figure is for the film itself: larger grains make up for the blur that
-    follows, whose width is in pixels. The same formula is in engine.js, `seen`."""
-    s = p.film_render.grain.blur * p.camera.film_format_mm * 1000 / max(height, width)
+    """What depends on the size of a pixel. Kodak's figures are for the film itself."""
+    um = p.camera.film_format_mm * 1000 / max(height, width)
+    h = p.film_render.halation
+    if h.scatter_spatial_scale > 0:
+        h.scatter_core_um = tuple(sampled(v * h.scatter_spatial_scale / um) * um / h.scatter_spatial_scale for v in h.scatter_core_um)
+    # Larger grains make up for the blur that follows. The same formula is in engine.js, `seen`.
+    s = p.film_render.grain.blur * um
     if s > 0:  # what is left of the variance through a 48 um round opening
         q = 24 ** 2 / (2 * s * s)
         p.film_render.grain.particle_area_um2 /= 1 - i0e(q) - i1e(q)

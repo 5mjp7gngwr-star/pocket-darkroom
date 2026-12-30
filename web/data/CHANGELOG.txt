@@ -45,7 +45,11 @@ All three        Exposure steps written with full precision (they differ by less
                  than 0.0000000001). A "pocket_darkroom" entry added, with these
                  changes and the size of the grain. The size was chosen so that
                  the grain measures RMS 17: Kodak's figure for Tri-X, an estimate
-                 for HP5 Plus, for which Ilford publishes none.
+                 for HP5 Plus, for which Ilford publishes none. Also added: the
+                 sharpness that FLX Film Lab fitted to Kodak's MTF chart of
+                 Tri-X (scatter 3.957 um, edge effect 45.79 um wide), with the
+                 strength of the edge effect worked out for each film's own
+                 curve. For HP5 Plus this is an estimate too.
 ../original/bw.json
                  The same three in one file. original/bw.py spreads the one
                  layer over spektrafilm's three while it runs.

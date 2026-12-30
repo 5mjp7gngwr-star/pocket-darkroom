@@ -27,6 +27,21 @@ export function seen(s) {
   for (let i = 0; i < n; i++) { const c = Math.cos(Math.PI * (i + 0.5) / n); sum += Math.exp(q * (c - 1)) * (1 + c); }
   return 1 - sum / n;
 }
+/** A blur narrower than about a pixel is too weak once it is worked out pixel by pixel.
+ *  This is the width that blurs detail four pixels long as much as `s` pixels should.
+ *  Black and white only, whose sharpness is measured; colour does as spektrafilm does. */
+export function sampled(s) {
+  if (!(s > 0) || s > 2) return s;
+  const left = (v) => {
+    let sum = 1, at = 1;
+    for (let i = 1; i <= Math.floor(3 * v + 0.5); i++) { const k = 2 * Math.exp(-i * i / (2 * v * v)); sum += k; at += k * [1, 0, -1, 0][i % 4]; }
+    return at / sum;
+  };
+  const want = Math.exp(-((Math.PI * s / 2) ** 2) / 2);
+  let a = s, b = s + 1;
+  for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (left(m) > want) a = m; else b = m; }
+  return b;
+}
 const max3 = (v) => Math.max(v[0], v[1], v[2]);
 const scale3 = (v, k) => v.map((a) => a * k);
 
@@ -188,8 +203,8 @@ export class Engine {
     if (h.active && opt.halation) {
       const tw = h.tailWeight, s = h.scatterAmount;
       P.identity = 1 - s;
-      P.scatter.push([this.addBlur(px(h.coreUm)), tw.map((t) => s * (1 - t))]);
-      for (const [a, r] of EXP_FIT) P.scatter.push([this.addBlur(px(scale3(h.tailUm, r))), tw.map((t) => s * t * a)]);
+      P.scatter.push([this.addBlur(c.gray ? px(h.coreUm).map(sampled) : px(h.coreUm)), tw.map((t) => s * (1 - t))]);
+      if (max3(tw) > 0) for (const [a, r] of EXP_FIT) P.scatter.push([this.addBlur(px(scale3(h.tailUm, r))), tw.map((t) => s * t * a)]);
       if (max3(strength) > 0) {
         const decay = Array.from({ length: h.bounces }, (_, k) => h.decay ** k);
         const total = decay.reduce((a, b) => a + b);
@@ -199,10 +214,10 @@ export class Engine {
           strength.map((a, i) => a * P.norm[i] * d / total)]));
       }
     }
-    if (opt.couplers && c.dir) { // black and white film has none
+    if (opt.couplers && c.dir) {
       const { sizeUm, tailUm, tailWeight: w } = c.dirDiffusion, one = [1, 1, 1];
       P.dir.push([this.addBlur(px(scale3(one, sizeUm))), scale3(one, 1 - w)]);
-      for (const [a, r] of EXP_FIT) P.dir.push([this.addBlur(px(scale3(one, tailUm * r))), scale3(one, a * w)]);
+      if (w > 0) for (const [a, r] of EXP_FIT) P.dir.push([this.addBlur(px(scale3(one, tailUm * r))), scale3(one, a * w)]);
     }
     if (c.grain.active && opt.grain && opt.grainAmount > 0) {
       const g = c.grain;

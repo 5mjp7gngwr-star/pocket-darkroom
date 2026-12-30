@@ -228,12 +228,26 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
         h.halation_strength = if bw { [strength[0]; 3] } else { strength };
     }
     if bw {
-        // Couplers belong to colour development.
-        pipe.params.film_render.dir_couplers.active = false;
         let text = datafs::read_to_string(file).map_err(js_err)?;
         let own: Value = serde_json::from_str(&text).map_err(js_err)?;
-        pipe.params.film_render.grain.agx_particle_area_um2 = own["pocket_darkroom"]["grain_area_um2"]
-            .as_f64().ok_or_else(|| js_err("the profile has no grain size"))?;
+        let get = |k: &str| own["pocket_darkroom"][k].as_f64().ok_or_else(|| js_err(format!("the profile has no {k}")));
+        let r = &mut pipe.params.film_render;
+        r.grain.agx_particle_area_um2 = get("grain_area_um2")?;
+        // One layer scatters light one way.
+        r.halation.scatter_core_um = [get("scatter_um")?; 3];
+        r.halation.scatter_tail_um = [0.0; 3];
+        r.halation.scatter_tail_weight = [0.0; 3];
+        // There are no couplers, but the by-products of development act the same
+        // within the layer: they sharpen edges.
+        let d = &mut r.dir_couplers;
+        d.active = true;
+        d.gamma_samelayer_rgb = [get("edge_gamma")?; 3];
+        d.gamma_interlayer_r_to_gb = [0.0; 2];
+        d.gamma_interlayer_g_to_rb = [0.0; 2];
+        d.gamma_interlayer_b_to_rg = [0.0; 2];
+        d.diffusion_size_um = get("edge_um")?;
+        d.diffusion_tail_um = 0.0;
+        d.diffusion_tail_weight = 0.0;
     }
     // Slide films with couplers of their own in spektrafilm 0.3.4
     // (`_apply_film_specifics`), which spektrafilm-rs does not apply.

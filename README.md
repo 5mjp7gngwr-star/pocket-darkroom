@@ -7,8 +7,8 @@ the device.
 
 **Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
 
-Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer
-and has not been tested on an iPhone yet, only in Chrome.
+Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer. It
+works on an iPhone too, but its corrected sharpness was only tested in Chrome.
 
 ## What it does
 
@@ -113,7 +113,9 @@ on the density each engine really uses:
 | Tri-X colour sensitivity, 400 to 650 nm, worst | 0.024 log units | 0.024 |
 | HP5 Plus curve against a second reading of Ilford's chart, worst | 0.38% | 0.38% |
 | Tri-X grain, RMS granularity (Kodak publishes 17) | 16.9 to 17.0 | 16.9 to 17.1 |
-| HP5 Plus grain, set to the same 17 as an estimate | 16.9 to 17.0 | 17.1 |
+| HP5 Plus grain, set to the same 17 as an estimate | 16.9 to 17.0 | 16.9 to 17.1 |
+| Tri-X sharpness against Kodak's chart, 2.4 to 71 cycles/mm, 48 megapixels, worst | 3.0% | 2.9% |
+| The same at 12 megapixels, 2.4 to 36 cycles/mm, worst | 2.9% | 2.6% |
 | Pixels that are not neutral grey | 0 | 0 |
 
 - **HP5 Plus is made from two sources.** Its curve (ILFOTEC HC 1+31, 6.5 minutes)
@@ -122,8 +124,28 @@ on the density each engine really uses:
   chart has no labelled scale.
 - Beyond the edges of Ilford's chart, in extreme highlights, every source has to
   guess. There the two readings of HP5 Plus differ by up to 0.29 in density.
-- **HP5 Plus grain is an estimate.** Ilford does not publish it, so it gets the
-  figure of Tri-X.
+- **HP5 Plus grain and sharpness are estimates.** Ilford does not publish them, so
+  it gets those of Tri-X.
+- **Sharpness** follows the chart in Kodak's F-4017. Light scatters in the film,
+  which blurs, and development by-products hold back their surroundings, which
+  sharpens edges. Both were fitted by Felix Jablonka for FLX Film Lab. How strong
+  the edge effect must be depends on the film curve, so it is worked out for each
+  film here. Response in %, 48 megapixels, grain off:
+
+  | Cycles/mm | Kodak | Fast | Original | Before, fast | Before, Original |
+  | --- | --- | --- | --- | --- | --- |
+  | 2.4 | 106.3 | 103.2 | 103.6 | 97.0 | 96.6 |
+  | 5 | 109.4 | 110.4 | 110.6 | 89.7 | 88.5 |
+  | 8 | 111.1 | 114.4 | 114.3 | 78.7 | 77.0 |
+  | 16 | 107.4 | 109.1 | 109.0 | 50.9 | 50.4 |
+  | 24 | 99.8 | 98.8 | 98.8 | 35.3 | 36.3 |
+  | 36 | 81.0 | 79.1 | 79.1 | 26.5 | 27.4 |
+  | 50 | 55.3 | 54.6 | 54.6 | 21.5 | 21.8 |
+  | 60 | 38.7 | 38.8 | 38.8 | 18.7 | 18.8 |
+  | 71 | 25.2 | 24.9 | 24.9 | 16.2 | 16.2 |
+- At 12 megapixels the finest detail comes out sharper than Kodak's chart: 7% at
+  43 and 22% at 50 cycles/mm. The pixels are too coarse there, and only a filter
+  that leaves dark rings around highlights could correct it.
 - What Kodak's chart does not show, highlights above density 2.1, is an
   assumption in the source too. So are the neutral tone of film and paper.
 - There is one grade of paper, and no colour filters in front of the lens.
@@ -136,10 +158,10 @@ unmodified. These settings differ from its defaults for colour film:
 
 | Setting | Without it |
 | --- | --- |
-| `dir_couplers.active` off | Up to 85 of 255 off |
+| `dir_couplers` within each layer only, as strong and wide as the edge effect | Up to 119 of 255 off as for colour, 74 without it |
 | `apply_hanatos2025_adaptation_window` off | Stops with an error |
-| Same halation strength for all three layers | Up to 36 of 255 off |
-| Same light scatter for all three layers | Up to 12 of 255 off |
+| Same halation strength for all three layers | Up to 101 of 255 off |
+| Light scatter of Tri-X, the same for all three layers | Up to 223 of 255 off |
 | Same grain settings for all three layers, grains three times as large | Grain about 40% too weak |
 | `midscale_neutral_density` filled in | Refused by its own check; the value has no effect |
 | `neutral_print_filters_from_database` off, neutral filters 0 | Only a warning; the picture is the same |
@@ -147,10 +169,10 @@ unmodified. These settings differ from its defaults for colour film:
 Grain is a little larger the larger the pixels are, to make up for the blur
 spektrafilm applies per pixel. Otherwise 12 megapixels would measure less than 17.
 
-With grain and glare off the two engines differ by 0.09 of 255 on average, and by
-37 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
+With grain and glare off the two engines differ by 0.06 of 255 on average, and by
+22 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
 worst in a photo. That comes from Python's quick approximation of wide blurs (see
-"Known differences"); with exact blurs in its place the worst is 0.11.
+"Known differences"); with exact blurs in its place the worst is 0.15.
 In the browser, Original gives the same black and white pixels as on a desktop
 computer, all of them, grain included.
 
@@ -191,6 +213,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
 ## Build and test
 
     ./tools/build.sh                        # rebuilds web/pkg
+    python3 tools/kodak_mtf.py F4017.pdf    # reads the sharpness chart from Kodak's data sheet
     python3 tools/bw_profiles.py            # rebuilds the black and white profiles from sources/
     node tools/bake.mjs                     # rebuilds the film and paper tables
     python3 tools/third_party.py            # refreshes web/THIRD_PARTY.txt
@@ -246,6 +269,7 @@ manufacturer; film names are trademarks of their owners.
 | Film and paper profiles, and the tables made from them | Andrea Volpato | CC BY-SA 4.0 (`web/data/SPEKTRAFILM_LICENSE.txt`; changes in `web/data/CHANGELOG.txt`) |
 | Kodak Tri-X 400 and Ilford Multigrade data, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9` | The spektrafilm-rs contributors | CC BY-SA 4.0 (originals in `sources/black-and-white`; changes in `web/data/CHANGELOG.txt`) |
 | Ilford HP5 Plus curve, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9`, whose data is from [Fotufilm](https://github.com/DhaliwalX/fotufilm-engine) | MUAStudio Inc. | CC BY-SA 4.0 (the same) |
+| Sharpness of Tri-X and HP5 Plus, the fit to Kodak's chart, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | GPLv3 |
 | Ilford HP5 Plus colour sensitivity, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | CC BY-SA 4.0 (the same) |
 | [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
 | [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
