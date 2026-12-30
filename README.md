@@ -8,7 +8,9 @@ the device.
 **Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
 
 Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer. It
-works on an iPhone too, but its corrected sharpness was only tested in Chrome.
+works on an iPhone 16 Pro too, tested with Tri-X and the corrected sharpness: the
+preview, Actual pixels, Save at 48 megapixels, Save with Original at 12
+megapixels, and offline in Airplane Mode.
 
 ## What it does
 
