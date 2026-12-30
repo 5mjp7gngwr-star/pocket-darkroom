@@ -147,6 +147,8 @@ With grain and glare off the two engines differ by 0.09 of 255 on average, and b
 38 at worst: single pixels next to hard edges in a synthetic test scene, 8 at
 worst in a photo. That comes from Python's quick approximation of wide blurs (see
 "Known differences"); with exact blurs in its place the worst is 0.11.
+In the browser, Original gives the same black and white pixels as on a desktop
+computer, all of them, grain included.
 
 ## Save with Original
 

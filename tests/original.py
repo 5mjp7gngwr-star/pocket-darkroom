@@ -144,8 +144,10 @@ if what == "desktop":
         np.savez(out / "helpers-desktop.npz", **helpers(i))
         (out / "draws-desktop.json").write_text(json.dumps(draws()))
     for c in cases()[share::of]:
-        p = api.settings(c["film"], c["paper"], c["changes"])
+        p = api.settings(c["film"], c["paper"], c["changes"], im.shape[:2])
         o = np.asarray(simulate(im, p, digest_params_first=False))
+        if api.bw.has(c["film"]):  # the app's own last step, outside spektrafilm
+            o = api.bw.grey(np.array(o))
         (np.clip(o, 0, 1) * 255.0).astype(np.uint8).tofile(out / f"{c['id']}.desktop.u8")
         print(c["name"], flush=True)
 
