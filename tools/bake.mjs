@@ -69,7 +69,7 @@ function negative(f, papers, more = {}) {
       else shared.add(PAPER.includes(n) ? `${p}/${n}` : PAIR.includes(n) ? `${f}/${p}/${n}` : n, a);
     }
     delete cal.tables;
-    for (const [k, v] of Object.entries(cal)) same(FILM_META.includes(k) ? F.meta : PAPER_META.includes(k) ? P.meta : PAIR_META.includes(k) ? pair : out.common, k, v);
+    for (const [k, v] of Object.entries(cal)) same(FILM_META.includes(k) || (more.bw && k === 'dirDiffusion') ? F.meta : PAPER_META.includes(k) ? P.meta : PAIR_META.includes(k) ? pair : out.common, k, v);
   }
   pack.save(`data/film/${f}.bin`);
   F.tables = pack.json();

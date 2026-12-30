@@ -24,6 +24,8 @@ TRIX, HP5, PAPER = "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_mgrc_del
 GREY = 0.184  # the grey that spektrafilm exposes for
 SIZES = {"12 MP": 35000 / 4032, "48 MP": 35000 / 8064}  # micrometres of film per pixel
 FLAT = 1024
+# Sharpness: line patterns in cycles per millimetre of film, faint ones as for any MTF.
+LINES, FAINT, LONG = (2.4, 3, 4, 5, 6.5, 8, 10, 13, 16, 20, 24, 30, 36, 43, 50, 60, 71), .1, 3000
 own = {s: json.loads((root / f"web/data/profiles/{s}.json").read_text())["data"] for s in (TRIX, HP5, PAPER)}
 
 
@@ -45,6 +47,11 @@ def images():
     for s in (TRIX, HP5):
         x, y = curve(s)
         im[f"one {s}"] = np.full((FLAT, FLAT, 3), GREY * 10 ** np.interp(1, y, x))
+    for k, um in SIZES.items():
+        for f in LINES:
+            if f * um / 1000 < .5:  # finer lines than two pixels cannot be in a photo
+                wave = GREY * (1 + FAINT * np.sin(2 * np.pi * f * um / 1000 * np.arange(LONG)))
+                im[f"lines {f} at {k}"] = np.repeat(wave[None, :, None], 3, 2).repeat(3, 0)
     if len(sys.argv) > 3 and what == "original":
         import tifffile
         t = tifffile.imread(sys.argv[3])[..., :3]
@@ -57,6 +64,7 @@ def jobs(names):
     j = [dict(still, name=f"film {s}", film=s, image="ramp", tap="film") for s in (TRIX, HP5)]
     j += [dict(still, name=f"paper {k}", film=TRIX, image="ramp", tap="paper", light=k) for k in (-1, 0, 1.2)]
     j += [dict(still, name=f"grain {s} {k}", film=s, image=f"one {s}", tap="film", um=um, grain=1) for s in (TRIX, HP5) for k, um in SIZES.items()]
+    j += [dict(still, name=f"sharp {s} {i}", film=s, image=i, tap="film", um=SIZES[i[-5:]], halation=1) for s in (TRIX, HP5) for i in names if i.startswith("lines")]
     for s in (TRIX, HP5):
         for i in ("scene", "photo"):
             if i in names:
@@ -118,6 +126,18 @@ def rms(density, um):
     return 1000 * d.std(), density.mean()
 
 
+def response(density, stock, cycles, um):
+    """How much of a line pattern is left on the film. As for the published charts, density
+    is turned back into exposure with the film's own curve before the comparison."""
+    x, y = curve(stock)
+    row = density[1].astype(float)[400:-400]  # away from the ends
+    k = np.searchsorted(y, 1e-4)
+    light = 10 ** np.interp(row, y[k:], x[k:])
+    t = 2 * np.pi * cycles * um / 1000 * np.arange(400, 400 + len(row))
+    a, b, mean = np.linalg.lstsq(np.stack([np.sin(t), np.cos(t), np.ones_like(t)], 1), light, rcond=None)[0]
+    return np.hypot(a, b) / mean / FAINT
+
+
 failed = 0
 
 
@@ -133,6 +153,7 @@ def report():
     prep = json.loads((charts / "preparation-report.json").read_text())
     base = {s: np.array(own[s]["base_density"])[0, 0] for s in own}
     ramp = np.linspace(-3, 4, 3501)
+    by_file = lambda n, e: np.fromfile(out / f"{by[n]['id']}.{e}", np.float32).reshape(3, LONG, -1)[..., 0]
 
     def get(name, engine):
         j = by[name]
@@ -193,6 +214,24 @@ def report():
                     # With grain on, both engines add up the grain layers instead of reading the curve.
                     d = np.interp(x[k], own[HP5]["log_exposure"], np.array(own[HP5]["density_curves_layers"], float)[:, :, 0].sum(1)) - y[k]
                     check(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, the same with grain on (from the profile's layers): worst {100 * abs(d).max() / size:.2f}%")
+    kodak = np.loadtxt(root / "sources/black-and-white/kodak-f4017/trix400-mtf.csv", delimiter=",", skiprows=1).T[:2]
+    for s in (TRIX, HP5):
+        for k, um in SIZES.items():
+            rows = [(f, np.exp(np.interp(np.log(f), *np.log(kodak))), *(100 * response(by_file(f"sharp {s} lines {f} at {k}", e), s, f, um) for e in ("fast", "original")))
+                    for f in LINES if f"sharp {s} lines {f} at {k}" in by]
+            print(f"     {s}, sharpness at {k}, response in % (Kodak's chart is of Tri-X)\n     cycles/mm  Kodak   fast          original")
+            for f, want, *got in rows:
+                print(f"     {f:9} {want:6.1f} " + "  ".join(f"{g:6.1f} {100 * (g / want - 1):+5.1f}%" for g in got))
+            # 12 MP pixels are too coarse for the finest lines: no blur without negative weights
+            # can be within 5% of the chart up to 50 there. That part is shown, never as passed.
+            fine = max(r[0] for r in rows) if k == "48 MP" else 1000 / um / 3.2
+            for i, e in enumerate(("fast", "original")):
+                off = {f: 100 * (got[i] / want - 1) for f, want, *got in rows if f <= fine}
+                worst = max(off, key=lambda f: abs(off[f]))
+                check(abs(off[worst]) < 5, f"8 {e:8} {s} sharpness at {k}, {min(off)} to {max(off)} cycles/mm: worst {off[worst]:+.1f}% of Kodak's response, at {worst}")
+                beyond = [f"{100 * (got[i] / want - 1):+.1f}% at {f}" for f, want, *got in rows if f > fine]
+                if beyond:
+                    print(f"NOT WITHIN 5%  {e:8} {s} sharpness at {k}, finer than that: {', '.join(beyond)} cycles/mm")
     whole, blurs = [], {}
     for n in by:
         if n.startswith("look "):
@@ -226,15 +265,19 @@ def needed():
     j = next(q for q in im if q["name"].startswith(f"look {TRIX} scene +0 EV, halation 5"))
     j = dict(j, tint=True)
     good = original(j)
-    say = lambda n, v: print(f"  {n:52} picture changes by up to {255 * abs(v - good).max():6.2f}, on average {255 * abs(v - good).mean():.3f} of 255; colours apart by up to {255 * np.ptp(v, 2).max():.3f}")
+    seen = lambda v: 255 * abs(np.clip(v, 0, 1) - np.clip(good, 0, 1))  # brighter than white looks no different
+    say = lambda n, v: print(f"  {n:52} picture changes by up to {seen(v).max():6.2f}, on average {seen(v).mean():.3f} of 255; colours apart by up to {255 * np.ptp(v, 2).max():.3f}")
     print(f"  {'as the app does it':52} colours apart by up to {255 * np.ptp(good, 2).max():.3f} of 255")
+    d = "film_render.dir_couplers."
     tries = {
-        "dir_couplers.active true": {"film_render.dir_couplers.active": True},
+        "dir_couplers.active false, no edge effect": {d + "active": False},
+        "couplers as for colour": {d + "gamma_samelayer_rgb": [.336, .319, .273], d + "gamma_interlayer_r_to_gb": [.353, .302], d + "gamma_interlayer_g_to_rb": [.154, .353],
+                                   d + "gamma_interlayer_b_to_rg": [.168, .226], d + "diffusion_size_um": 20., d + "diffusion_tail_um": 200., d + "diffusion_tail_weight": .06},
         "apply_hanatos2025_adaptation_window true": {"settings.apply_hanatos2025_adaptation_window": True},
         "neutral_print_filters_from_database true": {"settings.neutral_print_filters_from_database": True},
         "neutral filters 0 / 65 / 55 instead of 0": {"enlarger.m_filter_neutral": 65., "enlarger.y_filter_neutral": 55.},
         "halation strength as for colour": {"film_render.halation.halation_strength": [.015, .005, 0.]},
-        "scatter per colour": {"film_render.halation.scatter_core_um": [2.2, 2., 1.6], "film_render.halation.scatter_tail_um": [9.3, 9.7, 9.1], "film_render.halation.scatter_tail_weight": [.78, .65, .67]},
+        "scatter as for colour": {"film_render.halation.scatter_core_um": [2.2, 2., 1.6], "film_render.halation.scatter_tail_um": [9.3, 9.7, 9.1], "film_render.halation.scatter_tail_weight": [.78, .65, .67]},
     }
     for n, c in tries.items():
         try:

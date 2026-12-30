@@ -390,7 +390,7 @@ $('tabs').replaceChildren(...TABS.map(([k, name]) => {
 
 // Every hint is laid out all the time, one over the other: the longest decides
 // the height, so the photo above keeps its size whichever slider is open.
-const HP5 = 'Grain is an estimate. Ilford doesn’t publish it.';
+const HP5 = 'Grain and sharpness are estimates. Ilford doesn’t publish them.';
 $('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = k; h.textContent = s.hint; return h; }),
   ...Object.entries(SLIDERS).filter(([, s]) => s.bw).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = `${k} bw`; h.textContent = s.bw; return h; }),
   Object.assign(document.createElement('span'), { id: 'hp5-hint', textContent: HP5 }));

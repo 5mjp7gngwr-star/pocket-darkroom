@@ -39,7 +39,10 @@ What was changed is in `data/CHANGELOG.txt`; the unmodified files are in
 - Ilford HP5 Plus, colour sensitivity: Copyright (c) 2026 Felix Jablonka, from
   FLX Film Lab, <https://github.com/felixjablonka/flx-film-lab>, commit `84b2260`.
   It is an interpretation, because Ilford's chart has no labelled scale.
-- The grain of HP5 Plus is this app's estimate: Ilford does not publish it.
+- Sharpness of both films: the light scatter and the edge effect fitted to
+  Kodak's MTF chart of Tri-X (F-4017) by Felix Jablonka for FLX Film Lab, same
+  commit (`tools/bake/bw_mtf.py`, GPLv3). HP5 Plus gets the sharpness and the
+  grain of Tri-X as an estimate: Ilford does not publish them.
 
 All use the profile format and film model of spektrafilm by Andrea Volpato.
 They were read from charts published by Kodak and by HARMAN technology (Ilford),

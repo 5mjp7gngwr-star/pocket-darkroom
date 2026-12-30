@@ -1,6 +1,6 @@
 # Sources of the black and white film and paper
 
-Unmodified copies. Black and white is not part of spektrafilm.
+`negs` and `flx-film-lab` are unmodified copies. Black and white is not part of spektrafilm.
 
 - `negs`: from <https://github.com/bobbygeo/negs>, commit `9c77ee9`. New
   preparations by the spektrafilm-rs contributors (Codex-assisted), 2026, except
@@ -9,7 +9,7 @@ Unmodified copies. Black and white is not part of spektrafilm.
 - `flx-film-lab`: from <https://github.com/felixjablonka/flx-film-lab>, commit
   `84b2260`. Copyright (c) 2026 Felix Jablonka.
 
-All are licensed CC BY-SA 4.0 (`flx-film-lab/LICENSE-CC-BY-SA-4.0.txt`), and so
+Both are licensed CC BY-SA 4.0 (`flx-film-lab/LICENSE-CC-BY-SA-4.0.txt`), and so
 are the changed copies the app uses. Links inside the copied files point to the
 projects they came from.
 
@@ -34,6 +34,13 @@ HP5 Plus takes its film curve from Negs, only the one for 6.5 minutes, and its
 colour sensitivity from FLX Film Lab. The curves for 9.5 and 14 minutes are
 estimates and are not used; nor is the curve from FLX Film Lab.
 
-Not copied: the HP5 profile of
+The sharpness of both films is from FLX Film Lab too, same commit: the values that
+`tools/bake/bw_mtf.py` fitted to Kodak's chart, kept in `tools/bw_profiles.py`
+(GPLv3). `kodak-f4017/trix400-mtf.csv` is that chart, read again for checking by
+`tools/kodak_mtf.py` from Kodak's data sheet F-4017 (October 2021, page 8,
+SHA-256 `1d86b030cf7a8502e6f1414c630fa2cda30b68df53f49bccccce73c9c6562078`). Its
+columns are three ways to place the printed scale; the tests use the first.
+
+Not copied: the data sheet itself, and the HP5 profile of
 [Spektrafilm for Android](https://github.com/thetechgeekko/Spektrafilm-android)
 (commit `e70771c`), which only served to check the curve.
