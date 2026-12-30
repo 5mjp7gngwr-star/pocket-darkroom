@@ -1,0 +1,45 @@
+# Credits and licences
+
+Pocket Darkroom is free software under the GNU GPL, version 3 (`LICENSE`).
+It comes with no warranty. It is not affiliated with or endorsed by the
+authors below or by any film manufacturer; film names are trademarks of their
+owners and only identify the stock being simulated.
+
+## spektrafilm by Andrea Volpato
+<https://github.com/andreavolpato/spektrafilm>
+
+- The simulation model. Halation presets, coupler settings of two slide films, the sublayer grain model and the
+  exponential blur mixture were ported from version 0.3.4 (GPLv3).
+- The film and paper profiles in `data/profiles`, copied unmodified, and data
+  derived from them. Licensed CC BY-SA 4.0; full terms in
+  `data/SPEKTRAFILM_LICENSE.txt`.
+- The prepared tables in `data/film`, `data/tables.bin` and `data/tables.json`,
+  derived from those profiles and also licensed CC BY-SA 4.0. What was done to
+  make them is in `data/CHANGELOG.txt`.
+- `data/luts/spectral_upsampling/irradiance_xy_tc.npy` (the hanatos2025
+  spectral upsampling table, credited to hanatos,
+  <https://github.com/hanatos>) and the neutral filter table in
+  `data/filters`, as distributed with spektrafilm and spektrafilm-rs.
+
+## spektrafilm-rs by turbasvin
+<https://github.com/turbasvin/spektrafilm-rs>, GPLv3, commit `9dd59b0`
+
+- The calibration engine, compiled to WebAssembly. Changes are listed in
+  `engine/vendor/spektrafilm-rs/PATCHES.md`.
+- The base of most WebGPU shaders in `shaders/`. Each modified file says what
+  was changed.
+
+Modified for Pocket Darkroom in December 2026.
+
+## Original mode
+`original/engine/spektrafilm.zip` is spektrafilm 0.3.4 itself (commit `3bb2c2d`,
+`src/spektrafilm`), every file unmodified: GPLv3, its data CC BY-SA 4.0. It runs
+in Pyodide 314.0.8 (<https://github.com/pyodide/pyodide>, MPL-2.0, unmodified),
+with NumPy, SciPy, scikit-image, Matplotlib, Pillow, colour-science, opt_einsum
+and smaller libraries; their licence texts are in `original/THIRD_PARTY.txt`.
+`original/helpers.so` is a C version, written for this project, of the loops
+spektrafilm compiles with Numba. Its source is `engine/original/helpers.c`.
+
+## Other libraries
+JPEG XL decoding is by jxl-oxide. The WebAssembly module's Rust dependencies
+and their licence texts are in `THIRD_PARTY.txt`.

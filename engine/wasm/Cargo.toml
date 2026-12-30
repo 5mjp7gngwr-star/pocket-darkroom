@@ -1,0 +1,19 @@
+[package]
+name = "pd-engine"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+spektrafilm-core.workspace = true
+spektrafilm-gpu.workspace = true
+spektrafilm-math.workspace = true
+spektrafilm-model.workspace = true
+pd-dng = { path = "../dng" }
+serde_json.workspace = true
+wasm-bindgen = "=0.2.131"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"

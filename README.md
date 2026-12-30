@@ -1,1 +1,180 @@
-# pocket-darkroom
+# Pocket Darkroom
+
+Develops raw photos with a true film simulation, on an iPhone, in Safari. It runs
+[spektrafilm](https://github.com/andreavolpato/spektrafilm), which models film and
+paper from their measured spectra. Free, works offline, and photos never leave
+the device.
+
+**Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
+
+Version 1.0. Tested on an iPhone with Safari 27.2.
+
+## What it does
+
+- Opens DNG files: Apple ProRAW and Bayer raw, up to 48 megapixels.
+- 16 negative films on 8 papers, and 4 slide films.
+- Exposure in third stops (±3), grain and halation, with a live preview. Your own presets.
+- Pinch to zoom, actual pixels, and hold to compare with the undeveloped photo.
+- Saves JPEG or TIFF, with the date the photo was taken, but no location or camera data.
+- Two ways to save: **Save** uses a fast engine that closely matches spektrafilm.
+  **Save with Original** runs the unmodified Python program itself.
+
+## How to use it
+
+1. In Photos, open a ProRAW photo, tap Share, then **Export Unmodified Original**, and save it to Files.
+2. Open the app and tap **Open** to choose that file.
+3. Choose a film and a paper, then adjust exposure, grain and halation.
+4. Tap **Save**, choose JPEG or TIFF, then:
+   - **Save**: full size, in seconds.
+   - **Save with Original**: about 80 seconds at 12 megapixels. The first time it
+     downloads 47 MB. Stay on the page until it is done.
+5. In the share sheet, choose **Save Image**.
+
+To use it like an app, tap Share in Safari, then **Add to Home Screen**. It works
+offline once About says "Ready to use offline".
+
+## Limits
+
+- Needs iOS 26 or later, for WebGPU in Safari.
+- Raw DNG only. JPEG and HEIC photos are refused.
+- Save with Original is limited to 12 megapixels, because of the memory Safari
+  allows a page. Larger photos are reduced; the fast Save keeps every pixel.
+- Leaving the page or locking the phone pauses or ends a save with Original.
+- In a Private tab, presets and offline files are deleted when the tab closes.
+- No lens corrections, and Apple's local tone map in the DNG is not applied.
+- The fast engine is very close to the original, not identical: see "Known
+  differences from the Python reference" below.
+
+## How it works
+
+| Part | Where | Job |
+| --- | --- | --- |
+| Engine calibration | `engine/vendor/spektrafilm-rs`, `engine/wasm` | Rust to WebAssembly. Turns film and paper profiles into tables. |
+| Prepared tables | `tools/bake.mjs`, `web/tables.js`, `web/data` | The calibration of every film and paper, done ahead of time. Bit-identical to doing it on the phone. |
+| Raw decoder | `engine/dng` | Bayer and LinearRaw (Apple ProRAW) DNG, uncompressed, lossless JPEG or JPEG XL, to linear ProPhoto. Decodes only the raw tiles it needs. |
+| Image processing | `web/shaders`, `web/engine.js` | WebGPU passes, run tile by tile with overlap. |
+| App | `web/index.html`, `app.js`, `app-worker.js`, `sw.js` | Interface, preview, saving, offline use. |
+| Files | `web/output.js`, `engine/wasm/src/jpeg.rs` | Full-size JPEG and TIFF, written strip by strip. |
+| Speed test | `web/test.html`, `test-page.js`, `test-worker.js` | Time per stage, tracked memory, errors. |
+| Original mode | `web/original`, `engine/original` | The Python program itself. See below. |
+| Save with Original | `web/with-original.js` | Runs Original mode from the app: settings, download, progress, time left. |
+
+Memory depends on the tile size, not on the photo. Grain is keyed to each
+pixel's position in the photo, so it is identical whichever tile computes it.
+
+## Original mode
+
+Runs the unmodified Python spektrafilm 0.3.4 in Pyodide: all 20 films, 8 papers
+and 132 settings. Against spektrafilm on a desktop computer, 83 finished photos
+of 0.14 megapixels were identical in every 8-bit pixel with the glare off,
+grain included. Full-size photos were 100% (3 MP) and 99.999% (6 and 12 MP)
+identical, off by 1 of 255 at most; at 6 and 12 MP the desktop also worked in
+strips, because the untouched program needs too much memory there. Glare is random in the original too and
+matches in its statistics.
+
+| Size | Python memory, peak | Time on the test computer |
+| --- | --- | --- |
+| 3 MP | 406 MB | 37 s |
+| 6 MP | 628 MB | 87 s |
+| 12 MP | 1038 MB | 171 s |
+
+About 100 MB of program files come on top.
+
+What is replaced, all of it outside spektrafilm's files (`standins.py`, `strips.py`):
+
+- **Numba.** The loops of its five helper modules run as C (`engine/original/helpers.c`).
+  Only the random numbers of `fast_stats` come from another generator.
+- **The order of work.** The original keeps 81 wavelengths for every pixel at
+  once. Here steps that look at single pixels get the photo in strips, and blurs
+  get one colour of the whole photo. There are no overlapping tiles, so no seams.
+- **rawpy, lensfunpy.** The app's DNG decoder is used. No lens corrections.
+- **OpenImageIO, exiv2.** The app's JPEG and TIFF writer is used. No colour profile is embedded.
+- **matplotlib.pyplot.** Left out; it only draws plots.
+
+Not offered: `taps` and `debug.print_timings`, which inspect the program.
+
+## Save with Original
+
+The app's controls in the original's own settings. At their defaults nothing is sent.
+
+| App | spektrafilm | Exact? |
+| --- | --- | --- |
+| Film, paper | The same profiles; slide film sets `io.scan_film` | Yes |
+| Exposure | `camera.exposure_compensation_ev`, with `enlarger.print_exposure_compensation` off for prints | Yes |
+| Halation | `film_render.halation.halation_amount` | Yes |
+| Grain off | `film_render.grain.active` off | Yes |
+| Grain strength *g* | `film_render.grain.particle_area_um2` × *g*² | No such setting: grain size stands in, and the app says so |
+
+Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
+areas of 12 pixels, with grain equally strong (1.00 to 1.02 times). Half a level
+of that is rounding: the original cuts to 8 bits, the app rounds.
+
+The app's engine is shut down while Python runs and started again afterwards.
+Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded
+when it is first used, checked against their hashes, and kept.
+
+## Host it yourself
+
+The built page is in the repository, so no toolchain is needed. GitHub Pages can
+serve it from the repository root; the app is then at `/pocket-darkroom/web/`.
+To serve it from a computer on the same Wi-Fi instead:
+
+    python3 tools/serve_https.py
+
+HTTPS is required because Safari turns WebGPU off on plain http.
+
+## Build and test
+
+    ./tools/build.sh                        # rebuilds web/pkg
+    node tools/bake.mjs                     # rebuilds the film and paper tables
+    python3 tools/third_party.py            # refreshes web/THIRD_PARTY.txt
+    ./tools/build_original.sh               # rebuilds web/original/helpers.so
+    python3 -I tools/pack_original.py PYODIDE WHEELS SPEKTRAFILM   # rebuilds web/original/engine
+    python3 tools/precache.py               # last: updates the offline file lists
+
+    # needs spektrafilm 0.3.4 (Python 3.13), tifffile, imagecodecs, Playwright
+    python tests/reference.py OUT [linear_prophoto.tif]
+    node tests/compare.mjs OUT && python tests/report.py OUT
+    python tests/reference.py OUT2 linear_prophoto.tif more   # other films, papers, sliders
+    python tests/reference.py OUT3 linear_prophoto.tif slides # slide films; the next line for each
+    node tests/compare.mjs OUT2 more && python tests/report.py OUT2
+    node tests/tables.test.mjs
+    python tests/make_dngs.py DNG && node tests/dng.test.mjs DNG
+    node tests/page.test.mjs SHOTS DNG/proraw_jxl.dng        # speed test page
+    node tests/app.test.mjs SHOTS DNG/portrait.dng           # the app
+    python tests/files.py SHOTS exif                         # the files it saved
+    node tests/with-original.test.mjs match OUT4 DNG/proraw_ljpeg_p6.dng && python tests/match.py OUT4
+    node tests/with-original.test.mjs flow SHOTS DNG/portrait.dng    # also: large SHOTS 48MP.dng
+    python tests/original.py desktop OUT3 && node tests/original-phone.mjs OUT3 && python tests/original.py compare OUT3
+    python tests/original.py preview OUT3                        # its preview, in every orientation
+    node tests/original.test.mjs DNG/proraw_ljpeg_p6.dng SHOTS DNG/portrait.dng   # its page
+    node tests/original-size.mjs PHOTO.dng SHOTS 3 6 12          # its time and memory
+
+## Known differences from the Python reference
+
+- Python evaluates wide blurs with a fast recursive filter that comes out up to
+  about 10% wider than requested. This engine uses true Gaussians.
+- Auto exposure samples single pixels (as spektrafilm-rs does); Python
+  pre-blurs. The offset was 0.015 EV on a harsh test scene.
+- Exposure in the app makes the print brighter or darker (spektrafilm's
+  `print_exposure_compensation` off). With it on, as in spektrafilm's default,
+  the print hides the change. At 0 the two are the same.
+- Grain micro-structure, which only acts on pixels under 0.6 µm, is missing.
+- Colour negative and slide films only; the original has no others. No lens corrections or Apple local tone map
+  from the DNG are applied.
+
+## Credits and licences
+
+This app is free software under the GNU GPL, version 3 (`LICENSE`), without any
+warranty. It is not affiliated with the authors below or with any film
+manufacturer; film names are trademarks of their owners.
+
+| Work | Author | Licence |
+| --- | --- | --- |
+| [spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.4, the simulation and the Python program | Andrea Volpato | GPLv3 |
+| Film and paper profiles, and the tables made from them | Andrea Volpato | CC BY-SA 4.0 (`web/data/SPEKTRAFILM_LICENSE.txt`; changes in `web/data/CHANGELOG.txt`) |
+| [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
+| [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
+
+Full credits are in `web/NOTICE.txt`. The licences of all other libraries are in
+`web/THIRD_PARTY.txt` and `web/original/THIRD_PARTY.txt`.

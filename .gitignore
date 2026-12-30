@@ -1,0 +1,11 @@
+engine/target/
+__pycache__/
+.DS_Store
+
+# Photos never belong in this repository.
+*.[dD][nN][gG]
+*.[hH][eE][iI][cC]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]

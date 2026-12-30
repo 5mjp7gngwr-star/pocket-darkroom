@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Pocket Darkroom: Original mode</title>
+<style>
+:root { color-scheme: dark; --line: color-mix(in srgb, currentColor 22%, transparent); }
+* { box-sizing: border-box; }
+body { background: #111; color: #eee; font: 16px/1.45 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 46rem;
+  padding: 16px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
+h1 { font-size: 1.35rem; margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 24px 0 8px; }
+p { margin: 0 0 12px; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+label > select { margin-left: auto; font: inherit; min-height: 36px; max-width: 60%; }
+input[type=file] { font: inherit; width: 100%; padding: 8px 0; }
+input[type=checkbox] { width: 22px; height: 22px; }
+button { font: inherit; font-weight: 600; min-height: 48px; width: 100%; border: 0; border-radius: 8px;
+  background: #0a5fd0; color: #fff; margin: 0 0 8px; }
+button, summary { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button.alt { background: none; color: inherit; border: 1px solid var(--line); }
+button:disabled { opacity: .45; }
+canvas { display: block; max-width: 100%; height: auto; background: #8883; }
+.scroll { overflow: auto; -webkit-overflow-scrolling: touch; } .scroll canvas { max-width: none; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+td { padding: 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; } td:last-child { text-align: right; }
+#status { min-height: 1.5em; font-weight: 600; } #error { color: #ff8a80; white-space: pre-wrap; overflow-wrap: anywhere; }
+small, footer { opacity: .8; font-size: .85rem; } a { color: inherit; }
+details { border-top: 1px solid var(--line); } summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; } summary::after { content: "+"; margin-left: auto; } details[open] > summary::after { content: "–"; }
+#settings label { justify-content: space-between; font-size: .95rem; } #settings span { overflow-wrap: anywhere; }
+#settings input:not([type=checkbox]), #settings select { font: inherit; font-size: 16px; width: 46%; flex: none; min-height: 36px; margin-left: auto; text-align: right; }
+#settings .changed span { font-weight: 700; } #settings .changed span::before { content: "• "; }
+dt { font-weight: 600; } dd { margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<h1>Original mode</h1>
+<p><a href="../">Back to the app</a></p>
+<p>Runs the original Python spektrafilm 0.3.4 on this device. Slow, but it is the program itself. Nothing is uploaded.</p>
+<p id="private" hidden><strong>This looks like a Private tab.</strong> The files for offline use are deleted when you close it. Use a normal tab to keep them.</p>
+<fieldset>
+  <label for="file">DNG from Files (not from Photos)</label>
+  <!-- A generic type keeps iOS from offering the photo library, which converts to JPEG. -->
+  <input type="file" id="file" accept="application/octet-stream,.dng">
+</fieldset>
+<fieldset>
+  <label>Film <select id="film"></select></label>
+  <label>Paper <select id="paper"></select></label>
+  <label>Size <select id="size"><option value="3">3 MP</option><option value="6">6 MP</option><option value="12">12 MP</option></select></label>
+  <label>File <select id="format"><option value="jpeg">JPEG</option><option value="tiff">TIFF</option></select></label>
+  <p><small id="hint"></small></p>
+</fieldset>
+<div id="settings"></div>
+<button id="reset" class="alt" style="margin-top:12px" hidden>Back to spektrafilm's settings</button>
+<button id="go" style="margin-top:12px" disabled>Develop DNG</button>
+<button id="synth" class="alt" disabled>Test without a file</button>
+<button id="stop" class="alt" hidden>Stop</button>
+<div id="status" role="status">Loading…</div>
+<div id="error" role="alert"></div>
+<div id="results" hidden>
+  <h2>Result</h2>
+  <button id="save">Save</button>
+  <div id="pictures">
+    <canvas id="view"></canvas>
+    <h2>Actual pixels, centre</h2>
+    <div class="scroll"><canvas id="zoom"></canvas></div>
+  </div>
+  <h2>Check</h2><table id="checks"></table>
+  <h2>Time</h2><table id="times"></table>
+  <h2>Memory and photo</h2><table id="mem"></table>
+</div>
+<button id="copy" class="alt" style="margin-top:12px" hidden>Copy report</button>
+<p id="offline"><small></small></p>
+<details><summary>What is replaced on the phone</summary>
+  <p>spektrafilm's own files are unmodified. These things around it are different:</p>
+  <dl id="replaced"></dl>
+</details>
+<footer>
+  <p><a href="https://github.com/andreavolpato/spektrafilm">spektrafilm</a> by Andrea Volpato (GPLv3; profile data CC BY-SA 4.0), running in
+  <a href="https://github.com/pyodide/pyodide">Pyodide</a> (MPL-2.0). This page is GPLv3:
+  <a href="https://github.com/5mjp7gngwr-star/pocket-darkroom/tree/main">source code</a>, <a href="../NOTICE.txt">credits</a>,
+  <a href="../LICENSE">licence</a>, <a href="../data/SPEKTRAFILM_LICENSE.txt">profile licence</a>, <a href="./THIRD_PARTY.txt">libraries</a>.</p>
+</footer>
+<script type="module" src="./page.js"></script>
+</body>
+</html>

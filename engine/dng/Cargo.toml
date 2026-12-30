@@ -1,0 +1,10 @@
+[package]
+name = "pd-dng"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+description = "Streaming DNG decoder (Bayer and LinearRaw) with region reads"
+
+[dependencies]
+jxl-oxide = { version = "0.12", default-features = false }
+serde_json = { workspace = true }
