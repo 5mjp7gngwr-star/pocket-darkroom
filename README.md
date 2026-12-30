@@ -1,11 +1,49 @@
-# pocket-darkroom
+# Pocket Darkroom
 
-Runs the real [spektrafilm](https://github.com/andreavolpato/spektrafilm) film
-simulation on an iPhone, in Safari, on raw DNG files. Nothing leaves the device.
+Develops raw photos with a true film simulation, on an iPhone, in Safari. It runs
+[spektrafilm](https://github.com/andreavolpato/spektrafilm), which models film and
+paper from their measured spectra. Free, works offline, and photos never leave
+the device.
 
-`web/` is the app. It saves in seconds with its own engine, or in a minute or two
-with the original Python program. `web/original/` offers all of that program's
-settings and reports; `web/test.html` is the speed test.
+**Open it: <https://5mjp7gngwr-star.github.io/pocket-darkroom/web/>**
+
+Version 1.0. Tested on an iPhone with Safari 27.2.
+
+## What it does
+
+- Opens DNG files: Apple ProRAW and Bayer raw, up to 48 megapixels.
+- 16 negative films on 8 papers, and 4 slide films.
+- Exposure in third stops (±3), grain and halation, with a live preview. Your own presets.
+- Pinch to zoom, actual pixels, and hold to compare with the undeveloped photo.
+- Saves JPEG or TIFF, with the date the photo was taken, but no location or camera data.
+- Two ways to save: **Save** uses a fast engine that closely matches spektrafilm.
+  **Save with Original** runs the unmodified Python program itself.
+
+## How to use it
+
+1. In Photos, open a ProRAW photo, tap Share, then **Export Unmodified Original**, and save it to Files.
+2. Open the app and tap **Open** to choose that file.
+3. Choose a film and a paper, then adjust exposure, grain and halation.
+4. Tap **Save**, choose JPEG or TIFF, then:
+   - **Save**: full size, in seconds.
+   - **Save with Original**: about 80 seconds at 12 megapixels. The first time it
+     downloads 47 MB. Stay on the page until it is done.
+5. In the share sheet, choose **Save Image**.
+
+To use it like an app, tap Share in Safari, then **Add to Home Screen**. It works
+offline once About says "Ready to use offline".
+
+## Limits
+
+- Needs iOS 26 or later, for WebGPU in Safari.
+- Raw DNG only. JPEG and HEIC photos are refused.
+- Save with Original is limited to 12 megapixels, because of the memory Safari
+  allows a page. Larger photos are reduced; the fast Save keeps every pixel.
+- Leaving the page or locking the phone pauses or ends a save with Original.
+- In a Private tab, presets and offline files are deleted when the tab closes.
+- No lens corrections, and Apple's local tone map in the DNG is not applied.
+- The fast engine is very close to the original, not identical: see "Known
+  differences from the Python reference" below.
 
 ## How it works
 
@@ -75,12 +113,10 @@ The app's engine is shut down while Python runs and started again afterwards.
 Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded
 when it is first used, checked against their hashes, and kept.
 
-## Open it on an iPhone
+## Host it yourself
 
-Needs iOS 26. The built page is in the repository, so no toolchain is needed.
-GitHub Pages can serve it from the repository root; the address is
-`https://<user>.github.io/pocket-darkroom/web/`.
-
+The built page is in the repository, so no toolchain is needed. GitHub Pages can
+serve it from the repository root; the app is then at `/pocket-darkroom/web/`.
 To serve it from a computer on the same Wi-Fi instead:
 
     python3 tools/serve_https.py
@@ -127,9 +163,18 @@ HTTPS is required because Safari turns WebGPU off on plain http.
 - Colour negative and slide films only; the original has no others. No lens corrections or Apple local tone map
   from the DNG are applied.
 
-## Credits and licence
+## Credits and licences
 
-GPLv3 (`LICENSE`). Built on [spektrafilm](https://github.com/andreavolpato/spektrafilm)
-by Andrea Volpato (GPLv3; profiles CC BY-SA 4.0) and
-[spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs) by turbasvin
-(GPLv3). Details in `web/NOTICE.txt`.
+This app is free software under the GNU GPL, version 3 (`LICENSE`), without any
+warranty. It is not affiliated with the authors below or with any film
+manufacturer; film names are trademarks of their owners.
+
+| Work | Author | Licence |
+| --- | --- | --- |
+| [spektrafilm](https://github.com/andreavolpato/spektrafilm) 0.3.4, the simulation and the Python program | Andrea Volpato | GPLv3 |
+| Film and paper profiles, and the tables made from them | Andrea Volpato | CC BY-SA 4.0 (`web/data/SPEKTRAFILM_LICENSE.txt`; changes in `web/data/CHANGELOG.txt`) |
+| [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
+| [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
+
+Full credits are in `web/NOTICE.txt`. The licences of all other libraries are in
+`web/THIRD_PARTY.txt` and `web/original/THIRD_PARTY.txt`.

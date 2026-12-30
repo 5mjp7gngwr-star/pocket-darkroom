@@ -581,14 +581,15 @@ function originalSize() {
 const clockFor = () => new original.Clock(originalSize().pixels, look, isSlide());
 
 $('original').onclick = async () => {
-  const size = originalSize(), { notes, changes } = original.originalSettings(look, isSlide());
+  const size = originalSize(), { notes } = original.originalSettings(look, isSlide());
   const rows = [
     ...(size.smaller ? [`This photo has ${MP(info.width * info.height)}. Original is limited to 12 MP for now, because Python would need more memory than Safari may allow. It will be saved at 12 MP; the fast Save keeps all pixels.`] : []),
     ...notes,
     'Stay on this page with the screen on. If you switch apps or lock the iPhone, the work pauses or is lost.',
   ];
-  const sent = Object.entries(changes).map(([k, v]) => `${k} = ${typeof v === 'number' ? Number(v.toPrecision(4)) : v}`);
-  rows.push(sent.length ? `Changed from the original’s defaults: ${sent.join(', ')}.` : 'Everything is at the original’s own defaults.');
+  const set = [look.ev && `Exposure ${third(Math.round(look.ev * 3)).replace(' EV', '')}`, look.grain !== 1 && `Grain ${look.grain ? percent(look.grain) : 'off'}`,
+    look.halation !== 1 && `Halation ${look.halation ? percent(look.halation) : 'off'}`].filter(Boolean);
+  rows.push(set.length ? `Your settings: ${set.join(', ')}. Everything else is at Original’s defaults.` : 'All settings are at Original’s defaults.');
   $('sheet-title').textContent = 'Save with Original';
   $('formats').hidden = true;
   $('begin').hidden = false;

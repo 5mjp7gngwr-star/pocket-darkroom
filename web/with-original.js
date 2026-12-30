@@ -29,7 +29,8 @@ export function originalSettings(look, slide) {
     changes['film_render.grain.particle_area_um2'] = area;
     notes.push(`Grain ${percent}% has no exact equivalent: the original has no grain strength setting. It will use its grain size instead, ${Number(area.toPrecision(3))} instead of ${GRAIN_AREA} square micrometres, which gives grain about as strong as in the preview.`);
   }
-  if (look.grain || !slide) notes.push(`${[look.grain && 'Grain', !slide && 'paper glare'].filter(Boolean).join(' and ').replace(/^p/, 'P')} ${look.grain && !slide ? 'are' : 'is'} random in every run, so single specks will differ from the preview.`);
+  if (look.grain) notes.push('Original’s grain is the same every time you save, but it won’t match the preview speck for speck.');
+  if (!slide) notes.push('Paper glare is random, so it differs a little each time.');
   return { changes, notes };
 }
 

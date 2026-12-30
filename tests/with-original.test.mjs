@@ -68,8 +68,14 @@ if (part === 'match') {
     await plan('tiff');
     const n = await notes();
     check(/no exact equivalent/.test(n) === !!(l.grain && l.grain !== 1), `look ${i}: ${n.split('\n').at(-1)}`);
+    check(!/_|=|random in every/.test(n) && /grain is the same every time/.test(n) === (l.grain !== 0) && /glare is random/.test(n) === !/velvia|kodachrome/.test(l.film), 'plain words, and the right remarks about grain and glare');
     await page.click('#begin');
     await take(`${i}-original.tif`);
+    if (i === 10) { // slide film has no glare: nothing random is left
+      await settled();
+      await plan('tiff'); await page.click('#begin'); await take('again.tif');
+      check(fs.readFileSync(path.join(out, 'again.tif')).equals(fs.readFileSync(path.join(out, '10-original.tif'))), 'Original’s grain repeats: saving again gives the same file');
+    }
     fs.writeFileSync(path.join(out, `${i}.json`), JSON.stringify(l));
     await settled();
   }
@@ -90,7 +96,7 @@ if (part === 'flow') {
   await plan('jpeg');
   await shot('2-plan');
   const n = await notes();
-  check(/downloaded: 47 MB/.test(n) && /no exact equivalent/.test(n) && /Stay on this page/.test(n) && !/12 MP/.test(n), `says before it starts:\n${n}`);
+  check(/downloaded: 47 MB/.test(n) && /no exact equivalent/.test(n) && /Stay on this page/.test(n) && /Your settings: Exposure \+⅓, Grain 150%\./.test(n) && !/_/.test(n) && !/12 MP/.test(n), `says before it starts:\n${n}`);
   check(!asked.length, 'reading the notes loads nothing');
 
   await page.click('#begin');
