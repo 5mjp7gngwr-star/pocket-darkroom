@@ -18,6 +18,11 @@ Only the `math`, `model`, `core` and `gpu` crates are kept.
   upstream silently replaces with daylight. That made tungsten films wrong
   (about 10-15 CIEDE2000) and cinema print stocks slightly off (about 0.25-0.6).
 
+- `profile.rs`: a wavelength without sensitivity data (`null`) now counts as not
+  sensitive. Upstream reads it as log sensitivity 0, which is full sensitivity,
+  and exposed the black and white films by 0.55 log units too much. No colour
+  profile has such gaps, so nothing else changes.
+
 No other numerical code was changed. Differences from the reference that affect the
 picture are handled outside this folder, in `engine/wasm/src/lib.rs`,
 `web/engine.js` and `web/shaders/`:

@@ -14,9 +14,9 @@ const SLIDERS = {
   ev: { name: 'Exposure', min: -9, max: 9, step: 1, to: (n) => n / 3, from: (v) => Math.round(v * 3), show: (n) => third(n),
     hint: 'Third-stop steps. 0 is spektrafilm’s own metering.' },
   grain: { name: 'Grain', min: 0, max: 200, step: 5, to: (n) => n / 100, from: (v) => Math.round(v * 100), show: (n) => (n ? `${n}%` : 'Off'),
-    hint: '100% matches spektrafilm. Use Actual pixels to judge it.' },
+    hint: '100% matches spektrafilm. Use Actual pixels to judge it.', bw: '100% is Kodak’s published RMS 17. Use Actual pixels to judge it.' },
   halation: { name: 'Halation', min: 0, max: 500, step: 10, to: (n) => n / 100, from: (v) => Math.round(v * 100), show: (n) => (n ? `${n}%` : 'Off'),
-    hint: '100% matches spektrafilm. Red glow around bright edges.' },
+    hint: '100% matches spektrafilm. Red glow around bright edges.', bw: 'Soft glow around bright edges.' },
 };
 const TABS = [['film', 'Film'], ['paper', 'Paper'], ...Object.entries(SLIDERS).map(([k, s]) => [k, s.name]), ['presets', 'Presets']];
 
@@ -349,10 +349,13 @@ document.addEventListener('contextmenu', (e) => { if (!e.target.closest('a')) e.
 // ---- controls -----------------------------------------------------------------
 
 const stocks = await catalogue().catch((e) => { note(`${e.message}. Reload to try again.`, { bad: true }); throw e; });
-const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
+const short = (n) => n.replace(/^(Kodak Professional|Kodak|Fujifilm|Ilford) /, '').replace('Vision ', '').replace(' (Push 1)', ' +1').replace(' (Push 2)', ' +2');
 const filmName = (f) => short(stocks.films[f].name);
 const paperName = (p) => short(stocks.papers[p].name);
 const isSlide = (l = look) => !!stocks.films[l.film].slide;
+const isBW = (l = look) => !!stocks.films[l.film].bw;
+/** Black and white film goes on black and white paper, colour on colour. */
+const fits = (paper, film) => !!stocks.papers[paper].bw === !!stocks.films[film].bw;
 /** The film, and the paper unless it is slide film, which is looked at directly. */
 const stockNames = (l = look, join = ' on ') => (isSlide(l) ? `${filmName(l.film)}${join === ' on ' ? ' slide' : ' · Slide'}` : `${filmName(l.film)}${join}${paperName(l.paper)}`);
 const maker = (n) => n.split(' ')[0];
@@ -368,8 +371,14 @@ function strip(id, list, detailText) {
     return b;
   }));
 }
-strip('film', stocks.films, (f) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}`);
-strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}`);
+strip('film', stocks.films, (f) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}`);
+strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}${p.bw ? ' grade 2' : ''}`);
+{ // Black and white is a group of its own, at the end.
+  const first = [...$('film').children].find((b) => stocks.films[b.dataset.value].bw), title = document.createElement('p');
+  title.id = 'bw-title';
+  title.textContent = 'Black and white (not part of spektrafilm)';
+  first?.before(title);
+}
 $('tabs').replaceChildren(...TABS.map(([k, name]) => {
   const b = document.createElement('button');
   b.textContent = name;
@@ -381,13 +390,16 @@ $('tabs').replaceChildren(...TABS.map(([k, name]) => {
 
 // Every hint is laid out all the time, one over the other: the longest decides
 // the height, so the photo above keeps its size whichever slider is open.
-$('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = k; h.textContent = s.hint; return h; }));
+const HP5 = 'Grain is an estimate. Ilford doesn’t publish it.';
+$('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = k; h.textContent = s.hint; return h; }),
+  ...Object.entries(SLIDERS).filter(([, s]) => s.bw).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = `${k} bw`; h.textContent = s.bw; return h; }),
+  Object.assign(document.createElement('span'), { id: 'hp5-hint', textContent: HP5 }));
 
-const matches = () => ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
+const matches = () => !isBW() && ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
 function refresh() {
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === tab);
   for (const id of ['film', 'paper', 'presets']) $(id).classList.toggle('off', tab !== id || (id === 'paper' && isSlide()));
-  for (const id of ['film', 'paper']) for (const b of $(id).children) b.setAttribute('aria-checked', b.dataset.value === look[id]);
+  for (const id of ['film', 'paper']) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-checked', b.dataset.value === look[id]);
   // The paper made for this film comes first, the rest keep their order.
   const order = Object.keys(stocks.papers), best = stocks.films[look.film].paper;
   if (best) order.unshift(...order.splice(order.indexOf(best), 1));
@@ -395,7 +407,8 @@ function refresh() {
   if (best && $('paper').firstChild.dataset.value !== best) $('paper').append(...order.map((k) => $('paper').querySelector(`[data-value=${k}]`)));
   for (const b of $('paper').children) {
     const p = stocks.papers[b.dataset.value];
-    b.lastChild.textContent = `${maker(p.name)}${p.film ? ' cinema print' : ''}${b.dataset.value === best ? ' · suggested' : ''}`;
+    b.hidden = !fits(b.dataset.value, look.film);
+    b.lastChild.textContent = `${maker(p.name)}${p.film ? ' cinema print' : ''}${p.bw ? ' grade 2' : ''}${b.dataset.value === best && !p.bw ? ' · suggested' : ''}`;
   }
   const s = SLIDERS[tab];
   $('slide').classList.toggle('off', !s);
@@ -406,15 +419,19 @@ function refresh() {
     $('range').setAttribute('aria-label', s.name);
     $('range').setAttribute('aria-valuetext', s.show(n));
     $('value').textContent = s.show(n);
-    for (const h of $('hint').children) h.classList.toggle('off', h.dataset.tab !== tab);
+    const hint = tab === 'grain' && look.film === 'ilford_hp5_plus' ? $('hp5-hint') : isBW() && s.bw ? $('hint').querySelector(`[data-tab='${tab} bw']`) : $('hint').querySelector(`[data-tab=${tab}]`);
+    for (const h of $('hint').children) h.classList.toggle('off', h !== hint);
     $('reset').style.visibility = look[tab] === DEFAULT[tab] ? 'hidden' : '';
   }
   $('match').hidden = !info || !matches();
   $('recipe').textContent = `${stockNames(look, ' · ')} · ${third(Math.round(look.ev * 3))}`;
   drawPresets();
 }
+let colourPaper = DEFAULT.paper; // to go back to after black and white
 function change(c) {
+  if (!isBW()) colourPaper = look.paper;
   Object.assign(look, c);
+  if (!fits(look.paper, look.film)) look.paper = isBW() ? stocks.films[look.film].paper : colourPaper;
   viewId++; // whatever is still arriving belongs to the old settings
   refresh();
   ask();
@@ -431,7 +448,7 @@ const KEEP = 'pocket-darkroom-presets', PARTS = ['film', 'paper', 'ev', 'grain',
 let presets = [];
 try {
   // Skip anything this version does not know, rather than fail on it.
-  presets = JSON.parse(localStorage.getItem(KEEP) ?? '[]').filter((p) => p?.name && stocks.films[p.look?.film] && stocks.papers[p.look.paper] && PARTS.slice(2).every((k) => Number.isFinite(p.look[k])));
+  presets = JSON.parse(localStorage.getItem(KEEP) ?? '[]').filter((p) => p?.name && stocks.films[p.look?.film] && stocks.papers[p.look.paper] && fits(p.look.paper, p.look.film) && PARTS.slice(2).every((k) => Number.isFinite(p.look[k])));
 } catch { /* storage off or damaged */ }
 function keepPresets() {
   try { localStorage.setItem(KEEP, JSON.stringify(presets)); } catch { note('The iPhone did not store the preset. Is Safari in private mode?', { bad: true }); }
@@ -581,7 +598,7 @@ function originalSize() {
 const clockFor = () => new original.Clock(originalSize().pixels, look, isSlide());
 
 $('original').onclick = async () => {
-  const size = originalSize(), { notes } = original.originalSettings(look, isSlide());
+  const size = originalSize(), { notes } = original.originalSettings(look, isSlide(), stocks.films[look.film].grainArea);
   const rows = [
     ...(size.smaller ? [`This photo has ${MP(info.width * info.height)}. Original is limited to 12 MP for now, because Python would need more memory than Safari may allow. It will be saved at 12 MP; the fast Save keeps all pixels.`] : []),
     ...notes,
@@ -608,7 +625,7 @@ $('original').onclick = async () => {
 };
 
 $('begin').onclick = async () => {
-  const job = { file, look: { ...look }, slide: isSlide(), format, pixels: original.LIMIT, changes: original.originalSettings(look, isSlide()).changes };
+  const job = { file, look: { ...look }, slide: isSlide(), format, pixels: original.LIMIT, changes: original.originalSettings(look, isSlide(), stocks.films[look.film].grainArea).changes };
   const clock = clockFor(), size = originalSize(), stop = new AbortController();
   let freed = false, wrote = '';
   const say = (text) => { $('sheet-text').textContent = text; };

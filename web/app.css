@@ -43,6 +43,7 @@ progress::-webkit-progress-bar { background: var(--key); } progress::-webkit-pro
 .strip::-webkit-scrollbar { display: none; }
 .strip button { flex: none; flex-direction: column; align-items: flex-start; background: var(--panel); min-height: 64px; padding: 0 14px; font-size: .95rem; border: 2px solid transparent; }
 .strip small { color: var(--dim); font-weight: 400; font-size: .78rem; }
+#bw-title { flex: none; align-self: stretch; width: 7.6rem; margin: 0 0 0 8px; padding: 0 4px 0 14px; border-left: 1px solid #555; display: flex; align-items: center; color: var(--dim); font-size: .78rem; line-height: 1.25; }
 .strip [aria-checked=true], .strip [aria-pressed=true] { border-color: var(--lamp); background: var(--key); }
 #slide { padding: 0 20px; } #no-paper { margin: 0; padding: 0 20px; } #slide .row { display: flex; justify-content: space-between; align-items: center; min-height: 32px; }
 #slide #reset { margin: -6px 0; } #value { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }

@@ -113,11 +113,12 @@ impl ComputeBackend for Capture {
         b.set("xyzToRgb", json!(p.scan_xyz_to_rgb));
         b.set("bwRemap", json!(p.bw_xyz_remap));
 
-        let d = p.dir_couplers.as_ref()?;
-        b.table("film_curves_0", curves(d.density_curves_0));
-        b.set("dir", json!({
-            "matrix": d.couplers_matrix_scaled, "densityMax": d.density_max, "positive": d.is_positive,
-        }));
+        if let Some(d) = p.dir_couplers.as_ref() {
+            b.table("film_curves_0", curves(d.density_curves_0));
+            b.set("dir", json!({
+                "matrix": d.couplers_matrix_scaled, "densityMax": d.density_max, "positive": d.is_positive,
+            }));
+        }
         let g = p.gamut.as_ref()?;
         b.table("cmax", g.cmax.iter().copied());
         b.set("gamut", json!({
@@ -193,10 +194,12 @@ impl Calibration {
 #[wasm_bindgen]
 pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibration, JsError> {
     let dir = Path::new(DATA);
+    let file = dir.join(format!("profiles/{film}.json"));
     let film = profile::load_profile_by_name(dir, film).map_err(js_err)?;
     let print = profile::load_profile_by_name(dir, print).map_err(js_err)?;
-    if film.is_bw() {
-        return Err(js_err("only colour film is wired up in this proof"));
+    let bw = film.is_bw();
+    if bw != print.is_bw() {
+        return Err(js_err("black and white film and paper only go together"));
     }
     // The vendored crates fall back to daylight for a light source they do not
     // know, which looks plausible and is wrong.
@@ -209,12 +212,28 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
     params.io.input_color_space = INPUT_SPACE.into();
     params.camera.auto_exposure = false; // measured separately, see `autoexposure_ev`
     params.camera.exposure_compensation_ev = exposure_ev;
+    if bw {
+        // No colour cast to correct, so no filter in the enlarger.
+        params.settings.neutral_print_filters_from_database = false;
+        params.enlarger.c_filter_neutral = 0.0;
+        params.enlarger.m_filter_neutral = 0.0;
+        params.enlarger.y_filter_neutral = 0.0;
+    }
     let mut pipe = Pipeline::new_with_spectral(film, print, params, dir).map_err(js_err)?;
     let info = &pipe.film.info;
     if let Some((sigma, strength)) = halation_preset(&info.usage, &info.antihalation) {
         let h = &mut pipe.params.film_render.halation;
         h.halation_first_sigma_um = [sigma; 3];
-        h.halation_strength = strength;
+        // One layer: the light reflected off the base is what reaches all of it.
+        h.halation_strength = if bw { [strength[0]; 3] } else { strength };
+    }
+    if bw {
+        // Couplers belong to colour development.
+        pipe.params.film_render.dir_couplers.active = false;
+        let text = datafs::read_to_string(file).map_err(js_err)?;
+        let own: Value = serde_json::from_str(&text).map_err(js_err)?;
+        pipe.params.film_render.grain.agx_particle_area_um2 = own["pocket_darkroom"]["grain_area_um2"]
+            .as_f64().ok_or_else(|| js_err("the profile has no grain size"))?;
     }
     // Slide films with couplers of their own in spektrafilm 0.3.4
     // (`_apply_film_specifics`), which spektrafilm-rs does not apply.
@@ -255,6 +274,15 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
     }));
     let layers = &pipe.film.data.density_curves_layers;
     let clean = |v: f64| if v.is_nan() { 0.0 } else { v };
+    // A single channel stands for all three, as in the rest of the chain.
+    let layers: &Vec<Vec<Vec<f64>>> = &if bw {
+        layers.iter().map(|r| r.iter().map(|c| vec![c[0]; 3]).collect()).collect()
+    } else {
+        layers.clone()
+    };
+    if layers.iter().any(|r| r.len() != 3) {
+        return Err(js_err("grain needs three layers"));
+    }
     let mut dmax = [[0f64; 3]; 3]; // [sublayer][channel]
     for row in layers {
         for (l, chans) in row.iter().enumerate() {
@@ -291,6 +319,9 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
         "active": g.active, "sublayers": sub, "sign": sign, "uniformity": g.uniformity, "blurPx": g.blur,
         "dyeCloudUm": g.blur_dye_clouds_um, "microBlurUm": g.micro_structure[0], "microSigmaNm": g.micro_structure[1],
     }));
+    if bw {
+        b.set("gray", json!(true));
+    }
     b.set("filmFormatMm", json!(pipe.params.camera.film_format_mm));
     b.set("stocks", json!([pipe.film.info.name, pipe.print.info.name]));
     let index = std::mem::take(&mut b.index);

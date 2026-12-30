@@ -4,7 +4,7 @@ Source: spektrafilm by Andrea Volpato
         https://github.com/andreavolpato/spektrafilm (version 0.3.4)
         Licensed CC BY-SA 4.0, see SPEKTRAFILM_LICENSE.txt
 
-profiles/*.json                  Unmodified copies.
+profiles/*.json                  Unmodified copies, except the three below.
 film/*.bin, tables.bin,          Derived from the profiles by the Pocket Darkroom
 tables.json                      project, December 2026: tools/bake.mjs runs the
                                  spektrafilm-rs calibration (film sensitivity
@@ -12,3 +12,41 @@ tables.json                      project, December 2026: tools/bake.mjs runs the
                                  grain layer curves, neutral enlarger filters)
                                  and stores the resulting numbers. Licensed
                                  CC BY-SA 4.0 like the originals.
+
+Black and white (not from spektrafilm)
+
+Sources: Negs, https://github.com/bobbygeo/negs, commit 9c77ee9, by the
+         spektrafilm-rs contributors (Codex-assisted), 2026
+         FLX Film Lab, https://github.com/felixjablonka/flx-film-lab, commit
+         84b2260, Copyright (c) 2026 Felix Jablonka
+         HP5 Plus in Negs is from Fotufilm, https://fotufilm.com, Copyright
+         2026 MUAStudio Inc., converted for Negs by Noah Haasis
+         All licensed CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+         The changed files are licensed the same way.
+
+Changes, December 2026, all made by tools/bw_profiles.py:
+
+profiles/kodak_trix400_d76_8min.json
+    (Negs)       The third and fourth of its four grain layers joined into one,
+                 because both engines draw three. Their sum is unchanged.
+                 "(experimental)" left out of the name.
+profiles/ilford_mgrc_deluxe_grade2.json
+    (Negs)       "Grade 2 (experimental)" left out of the name.
+profiles/ilford_hp5_plus.json
+    (Negs)       Only the first of its three development times, 6.5 minutes, with
+                 its base density and curve model. The others are estimates.
+                 The curve moved by +0.0906 log exposure, so that the speed point
+                 (0.10 above base) is 1.007 below mid-grey, as in FLX Film Lab's
+                 profile. The third and fourth of its four grain layers joined.
+                 Fields spektrafilm does not know left out.
+    (FLX)        The colour sensitivity, stored there as three identical columns,
+                 now once. It replaces the one from Negs.
+All three        Exposure steps written with full precision (they differ by less
+                 than 0.0000000001). A "pocket_darkroom" entry added, with these
+                 changes and the size of the grain. The size was chosen so that
+                 the grain measures RMS 17: Kodak's figure for Tri-X, an estimate
+                 for HP5 Plus, for which Ilford publishes none.
+../original/bw.json
+                 The same three in one file. original/bw.py spreads the one
+                 layer over spektrafilm's three while it runs.
+film/, tables.*  Tables made from them like the others.
