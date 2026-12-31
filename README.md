@@ -11,8 +11,10 @@ Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer. It
 works on an iPhone 16 Pro too, tested with Tri-X and the corrected sharpness: the
 preview, Actual pixels, Save at 48 megapixels, Save with Original at 12
 megapixels, and offline in Airplane Mode. T-Max 100, Double-X 5222 and APX 400 are
-newer still, and so is Neopan 100 Acros II. They have not been tried on an iPhone yet,
-only in Chrome.
+newer still, and so is Neopan 100 Acros II. They work on the iPhone 16 Pro as well:
+all four were tested zoomed in on the preview at 12 megapixels, and one of them also
+with Save, Save with Original, and offline in Airplane Mode. The four have not been
+tested at 48 megapixels on an iPhone.
 
 ## What it does
 
