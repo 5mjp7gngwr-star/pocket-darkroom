@@ -6,6 +6,7 @@
                                                       own reading of Ilford's chart, for checking only
     python black_white.py needed DIR                  what each setting made for spektrafilm is for
 
+films=NAME,NAME at the end limits the work to these films, so that parts can run side by side.
 Densities are read inside the engines, where film and paper have been developed.
 """
 import csv, json, os, sys, warnings
@@ -18,6 +19,8 @@ import numpy as np
 warnings.simplefilter("ignore")
 root = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(root / "web/original"), str(root / "tests")]
+only = [a[6:].split(",") for a in sys.argv if a.startswith("films=")]
+sys.argv = [a for a in sys.argv if not a.startswith("films=")]
 what, out = sys.argv[1], Path(sys.argv[2])
 charts = root / "sources/black-and-white/negs"
 TRIX, HP5, PAPER = "kodak_trix400_d76_8min", "ilford_hp5_plus", "ilford_mgrc_deluxe_grade2"
@@ -26,12 +29,33 @@ SIZES = {"12 MP": 35000 / 4032, "48 MP": 35000 / 8064}  # micrometres of film pe
 FLAT = 1024
 # Sharpness: line patterns in cycles per millimetre of film, faint ones as for any MTF.
 LINES, FAINT, LONG = (2.4, 3, 4, 5, 6.5, 8, 10, 13, 16, 20, 24, 30, 36, 43, 50, 60, 71), .1, 3000
-own = {s: json.loads((root / f"web/data/profiles/{s}.json").read_text())["data"] for s in (TRIX, HP5, PAPER)}
+FINER = (85, 100, 112)  # as fine as 48 MP can hold, for films whose chart goes there
+TMAX, XX, APX = "kodak_t_max_100", "kodak_double_x_5222", "agfa_apx_400"
+# Each film against its own maker's charts: curve, where middle grey is on its scale (None: 1.007
+# above the speed point, which is 0.10 above the base), sensitivity, sharpness, RMS granularity.
+NEW = {TMAX: ("Kodak", None, None, "tmax100-sensitivity-d0.3", "tmax100-mtf", 8),
+       XX: ("Kodak", "doublex-d96-6.5min", np.log10(10 / 250), "doublex-sensitivity-d0.3", "doublex-mtf", 14),
+       APX: ("Agfa", "apx400-curve", None, "apx400-sensitivity-d1.0", "apx400-mtf", 14)}
+RMS = {TRIX: 17, HP5: 17} | {s: v[5] for s, v in NEW.items()}
+FILMS = [s for s in (TRIX, HP5, *NEW) if not only or s in only[0]]
+own = {s: json.loads((root / f"web/data/profiles/{s}.json").read_text())["data"] for s in (TRIX, HP5, *NEW, PAPER)}
 
 
 def chart(name):
     with open(charts / name) as f:
         return np.array(list(csv.reader(f))[1:], float)[:, :2].T
+
+
+def sheet(name):
+    return np.loadtxt(charts.parent / f"charts/{name}.csv", delimiter=",", skiprows=1).T[:2]
+
+
+def tmax_between(minutes, short, long):
+    """T-Max between two printed times, at each exposure by the logarithm of the time."""
+    a, b = (sheet(f"tmax100-d76-{t}min") for t in (short, long))
+    k = np.log(minutes / float(short)) / np.log(float(long) / float(short))
+    x = np.linspace(a[0][0], a[0][-1], 381)
+    return x, np.interp(x, *a) * (1 - k) + np.interp(x, *b) * k
 
 
 def curve(stock):
@@ -44,11 +68,11 @@ def images():
     from reference import scene
     ramp = GREY * 10 ** np.linspace(-3, 4, 3501)
     im = {"ramp": np.repeat(ramp[None, :, None], 3, 2).repeat(3, 0), "scene": scene()}
-    for s in (TRIX, HP5):
+    for s in FILMS:
         x, y = curve(s)
         im[f"one {s}"] = np.full((FLAT, FLAT, 3), GREY * 10 ** np.interp(1, y, x))
     for k, um in SIZES.items():
-        for f in LINES:
+        for f in LINES + (FINER if set(FILMS) & set(NEW) else ()):
             if f * um / 1000 < .5:  # finer lines than two pixels cannot be in a photo
                 wave = GREY * (1 + FAINT * np.sin(2 * np.pi * f * um / 1000 * np.arange(LONG)))
                 im[f"lines {f} at {k}"] = np.repeat(wave[None, :, None], 3, 2).repeat(3, 0)
@@ -61,11 +85,12 @@ def images():
 
 def jobs(names):
     still = dict(grain=0, halation=0, glare=False, ev=0, um=6.)
-    j = [dict(still, name=f"film {s}", film=s, image="ramp", tap="film") for s in (TRIX, HP5)]
-    j += [dict(still, name=f"paper {k}", film=TRIX, image="ramp", tap="paper", light=k) for k in (-1, 0, 1.2)]
-    j += [dict(still, name=f"grain {s} {k}", film=s, image=f"one {s}", tap="film", um=um, grain=1) for s in (TRIX, HP5) for k, um in SIZES.items()]
-    j += [dict(still, name=f"sharp {s} {i}", film=s, image=i, tap="film", um=SIZES[i[-5:]], halation=1) for s in (TRIX, HP5) for i in names if i.startswith("lines")]
-    for s in (TRIX, HP5):
+    j = [dict(still, name=f"film {s}", film=s, image="ramp", tap="film") for s in FILMS]
+    if TRIX in FILMS:
+        j += [dict(still, name=f"paper {k}", film=TRIX, image="ramp", tap="paper", light=k) for k in (-1, 0, 1.2)]
+    j += [dict(still, name=f"grain {s} {k}", film=s, image=f"one {s}", tap="film", um=um, grain=1) for s in FILMS for k, um in SIZES.items()]
+    j += [dict(still, name=f"sharp {s} {i}", film=s, image=i, tap="film", um=SIZES[i[-5:]], halation=1) for s in FILMS for i in names if i.startswith("lines") and (s in NEW or float(i.split()[1]) not in FINER)]
+    for s in FILMS:
         for i in ("scene", "photo"):
             if i in names:
                 for ev, h in ((0, 1), (1, 1), (-2, 1), (0, 0), (0, 5)):
@@ -147,6 +172,39 @@ def check(ok, text):
     print("ok  " if ok else "FAIL", text)
 
 
+def new_film(s, get, ramp):
+    """Curve and colour sensitivity of a film with charts of its own."""
+    maker, name, grey, sens, *_ = NEW[s]
+    d, base = own[s], own[s]["base_density"][0][0]
+    x, y = sheet(name) if name else tmax_between(6.5, "6", "7.5")
+    if grey is None:
+        k = np.searchsorted(np.maximum.accumulate(y), y[0] + .1)
+        grey = np.interp(y[0] + .1, y[k - 1:k + 1], x[k - 1:k + 1]) + 1.007
+    if s == TMAX:
+        a, b = (np.interp(x, *sheet(f"tmax100-d76-{t}min")) for t in ("6", "7.5"))
+        v = np.interp(x, *tmax_between(7.5, "6", "10")) - b
+        print(f"     {s}: 6.5 minutes is worked out between Kodak's 6 and 7.5. The same way 7.5 from 6 and 10 is at worst {100 * abs(v).max() / np.ptp(b):.2f}% of the range off Kodak's, over a gap more than twice as wide")
+    inside = (x - grey >= -3) & (x - grey <= 4)
+    layers = np.array(d["density_curves_layers"], float)[:, :, 0].sum(1)
+    for e in ("fast", "original"):
+        film = get(f"film {s}", e)[1]
+        for how, got in (("", np.interp(x - grey, ramp, film)), (", the same with grain on (from the profile's layers)", np.interp(x - grey, d["log_exposure"], layers))):
+            off = (got + base - y)[inside]
+            i = abs(off).argmax()
+            check(abs(off).max() < .01 * np.ptp(y), f"1 {e:8} {s} curve, {inside.sum()} of {len(x)} points{how}: worst {100 * abs(off).max() / np.ptp(y):.2f}% of the range ({off[i]:+.4f} D at log exposure {(x - grey)[inside][i]:+.2f}), mean {100 * abs(off).mean() / np.ptp(y):.2f}%")
+            if s == TMAX:
+                got = np.interp(x, x, got + base)
+                check((got > a - .002).all() and (got < b + .002).all(), f"1 {e:8} {s} curve lies between the two that Kodak printed{how}")
+    import bw
+    wave, v = sheet(sens)
+    for e, got in (("fast", np.array(d["log_sensitivity"], float)[:, 0]), ("original", bw.profile(s).data.log_sensitivity[:, 0])):
+        got = np.interp(wave, d["wavelengths"], got)  # not a number next to where the profile has none
+        m = ~np.isnan(got) & (wave >= 400)
+        off = got[m] - v[m]
+        off -= (off.max() + off.min()) / 2  # the height is checked with the curve
+        check(abs(off).max() < .03, f"2 {e:8} {s} colour sensitivity, {m.sum()} of {(wave >= 400).sum()} points, {wave[m][0]:.0f} to {wave[m][-1]:.0f} nm: worst {abs(off).max():.4f} log units")
+
+
 def report():
     todo = json.loads((out / "jobs.json").read_text())
     by = {j["name"]: j for j in todo}
@@ -166,7 +224,7 @@ def report():
             return v.reshape(j["shape"])[..., 0] if engine == "fast" else v.reshape(j["shape"][:2])
         return v.reshape(j["shape"])
 
-    for e in ("fast", "original"):
+    for e in ("fast", "original") if TRIX in FILMS else ():
         x, y = chart("trix400-d76-8min.csv")
         film = get(f"film {TRIX}", e)[1]
         d = np.interp(x - prep["film_source_exposure_origin"], ramp, film) + base[TRIX] - y
@@ -187,13 +245,16 @@ def report():
     wave, s = chart("trix400-sensitivity.csv")
     m = (wave >= 400) & (wave <= 650)
     import bw
-    for e, v in (("fast", np.array(own[TRIX]["log_sensitivity"], float)[:, 0]), ("original", bw.profile(TRIX).data.log_sensitivity[:, 0])):
+    for e, v in () if TRIX not in FILMS else (("fast", np.array(own[TRIX]["log_sensitivity"], float)[:, 0]), ("original", bw.profile(TRIX).data.log_sensitivity[:, 0])):
         d = np.interp(wave[m], own[TRIX]["wavelengths"], v) - s[m]
         d -= (d.max() + d.min()) / 2  # the height only sets the speed, which metering does here
         at = np.interp(wave[m], own[TRIX]["wavelengths"], v) - s[m] - prep["film_sensitivity_log_shift"]
         check(abs(at).max() < .03, f"2 {e:8} Tri-X colour sensitivity, {m.sum()} points: worst {abs(at).max():.4f} log units (shape alone {abs(d).max():.4f})")
     # The same from the engine's finished table: light of each chromaticity against the chart itself.
-    if len(sys.argv) > 3:
+    for s in FILMS:
+        if s in NEW:
+            new_film(s, get, ramp)
+    if len(sys.argv) > 3 and HP5 in FILMS:
         a = json.loads(Path(sys.argv[3]).read_text())["data"]
         x, y = np.array(a["log_exposure"], float), np.array(a["density_curves"], float)[:, 0]
         y = y - y.min()
@@ -214,12 +275,13 @@ def report():
                     # With grain on, both engines add up the grain layers instead of reading the curve.
                     d = np.interp(x[k], own[HP5]["log_exposure"], np.array(own[HP5]["density_curves_layers"], float)[:, :, 0].sum(1)) - y[k]
                     check(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, the same with grain on (from the profile's layers): worst {100 * abs(d).max() / size:.2f}%")
-    kodak = np.loadtxt(root / "sources/black-and-white/kodak-f4017/trix400-mtf.csv", delimiter=",", skiprows=1).T[:2]
-    for s in (TRIX, HP5):
+    for s in FILMS:
+        maker = NEW[s][0] if s in NEW else "Kodak"
+        kodak = sheet(NEW[s][4] if s in NEW else "../kodak-f4017/trix400-mtf")
         for k, um in SIZES.items():
             rows = [(f, np.exp(np.interp(np.log(f), *np.log(kodak))), *(100 * response(by_file(f"sharp {s} lines {f} at {k}", e), s, f, um) for e in ("fast", "original")))
-                    for f in LINES if f"sharp {s} lines {f} at {k}" in by]
-            print(f"     {s}, sharpness at {k}, response in % (Kodak's chart is of Tri-X)\n     cycles/mm  Kodak   fast          original")
+                    for f in LINES + FINER if f"sharp {s} lines {f} at {k}" in by and (s not in NEW or kodak[0][0] <= f <= kodak[0][-1])]
+            print(f"     {s}, sharpness at {k}, response in %{'' if s in NEW else ' (Kodak' + chr(39) + 's chart is of Tri-X)'}\n     cycles/mm  {maker:5}   fast          original")
             for f, want, *got in rows:
                 print(f"     {f:9} {want:6.1f} " + "  ".join(f"{g:6.1f} {100 * (g / want - 1):+5.1f}%" for g in got))
             # 12 MP pixels are too coarse for the finest lines: no blur without negative weights
@@ -228,9 +290,11 @@ def report():
             for i, e in enumerate(("fast", "original")):
                 off = {f: 100 * (got[i] / want - 1) for f, want, *got in rows if f <= fine}
                 worst = max(off, key=lambda f: abs(off[f]))
-                check(abs(off[worst]) < 5, f"8 {e:8} {s} sharpness at {k}, {min(off)} to {max(off)} cycles/mm: worst {off[worst]:+.1f}% of Kodak's response, at {worst}")
+                check(abs(off[worst]) < 5, f"8 {e:8} {s} sharpness at {k}, {min(off)} to {max(off)} cycles/mm: worst {off[worst]:+.1f}% of {maker}'s response, at {worst}")
                 beyond = [f"{100 * (got[i] / want - 1):+.1f}% at {f}" for f, want, *got in rows if f > fine]
-                if beyond:
+                if beyond and s in NEW and all(abs(got[i] / want - 1) < .05 for f, want, *got in rows if f > fine):
+                    check(True, f"8 {e:8} {s} sharpness at {k}, finer than that: {', '.join(beyond)} cycles/mm")
+                elif beyond:
                     print(f"NOT WITHIN 5%  {e:8} {s} sharpness at {k}, finer than that: {', '.join(beyond)} cycles/mm")
     whole, blurs = [], {}
     for n in by:
@@ -250,11 +314,11 @@ def report():
             for e in ("fast", "original"):
                 v, t = get(n, e), get("tint" + n[4:], e)
                 check(np.ptp(v, 2).max() == 0, f"5 {e:8} {n[5:]}: {(np.ptp(v, 2) > 0).sum()} of {v[..., 0].size} pixels tinted; {len(np.unique(v))} greys; before the last step the colours differed by {255 * np.ptp(np.clip(t, 0, 1), 2).max():.4f} of 255 at most")
-    for s in (TRIX, HP5):
+    for s in FILMS:
         for k, um in SIZES.items():
             r = {e: rms(get(f"grain {s} {k}", e), um) for e in ("fast", "original")}
             for e, (g, mean) in r.items():
-                check(abs(g / 17 - 1) < .03 and abs(mean - 1) < .01, f"6 {e:8} {s} grain at {k}: RMS {g:.2f} (Kodak's Tri-X: 17), at net density {mean:.3f}")
+                check(abs(g / RMS[s] - 1) < .03 and abs(mean - 1) < .01, f"6 {e:8} {s} grain at {k}: RMS {g:.2f} ({'published: ' + str(RMS[s]) if s in NEW else "Kodak's Tri-X: 17"}), at net density {mean:.3f}")
     sys.exit(failed > 0)
 
 
@@ -311,7 +375,7 @@ if __name__ == "__main__":
             v.tofile(out / f"{k}.f32")
         todo = [dict(j, shape=im[j["image"]].shape) for j in jobs(im)]
         (out / "jobs.json").write_text(json.dumps(todo))
-        with ProcessPoolExecutor(4) as ex:
+        with ProcessPoolExecutor(int(os.environ.get("PROCS", 4))) as ex:
             for j, v in zip(todo, ex.map(original, todo)):
                 v.tofile(out / f"{j['id']}.original")
                 print(j["name"], flush=True)

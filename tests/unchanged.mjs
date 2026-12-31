@@ -1,5 +1,6 @@
-// Is the fast engine's colour output still that of another version, byte for byte?
-//   node unchanged.mjs OLD_CHECKOUT photo.dng      every colour film, every paper, all controls, both file types
+// Is the fast engine's output still that of another version, byte for byte?
+//   node unchanged.mjs OLD_CHECKOUT photo.dng      every colour film, every paper, all controls, both file types,
+//                                                  and the black and white films the other version has
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -8,6 +9,7 @@ import { GPU } from './serve.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [old, dng] = process.argv.slice(2), roots = [path.resolve(old, 'web'), path.resolve(import.meta.dirname, '../web')];
 const TYPES = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json' };
+const gray = Object.entries(JSON.parse(fs.readFileSync(path.join(roots[0], 'data/tables.json'))).films).filter(([, f]) => f.bw).map(([k]) => k);
 async function run(root) {
   const server = http.createServer((q, r) => {
     const f = q.url === '/photo' ? dng : path.join(root, decodeURIComponent(q.url.split('?')[0]));
@@ -17,7 +19,7 @@ async function run(root) {
   }).listen(0);
   const browser = await chromium.launch(GPU), page = await browser.newPage();
   await page.goto(`http://localhost:${server.address().port}/NOTICE.txt`);
-  const out = await page.evaluate(async () => {
+  const out = await page.evaluate(async (gray) => {
     const lab = await import('/lab.js'), { Engine } = await import('/engine.js'), { tablesFor, catalogue } = await import('/tables.js'), { Writer } = await import('/output.js');
     await lab.load();
     const e = await Engine.create(''), all = await catalogue(), raw = new Uint8Array(await (await fetch('/photo')).arrayBuffer());
@@ -26,7 +28,8 @@ async function run(root) {
     const o = { 'raw photo': await hash(small.data), metering: String(small.ev) };
     const films = Object.keys(all.films).filter((f) => !all.films[f].bw), papers = Object.keys(all.papers).filter((p) => !all.papers[p].bw);
     const looks = [...films.map((f) => [f, all.films[f].paper ?? papers[0], {}]), ...papers.map((p) => ['fujifilm_pro_400h', p, {}]),
-      ...[{ ev: small.ev + 1 }, { ev: small.ev - 2 }, { grainAmount: 2 }, { grain: false }, { halationAmount: 5 }, { halationAmount: 0 }].map((l) => ['kodak_gold_200', papers[0], l])];
+      ...[{ ev: small.ev + 1 }, { ev: small.ev - 2 }, { grainAmount: 2 }, { grain: false }, { halationAmount: 5 }, { halationAmount: 0 }].map((l) => ['kodak_gold_200', papers[0], l]),
+      ...gray.flatMap((f) => [{}, { pixelUm: 4.34 }, { pixelUm: 25 }, { ev: small.ev + 1 }, { grainAmount: 2 }, { grain: false }, { halationAmount: 5 }, { halationAmount: 0 }].map((l) => [f, all.films[f].paper, l]))];
     for (const [f, p, l] of looks) {
       e.setCalibration(...await tablesFor(f, p));
       let d;
@@ -42,7 +45,7 @@ async function run(root) {
       w.free();
     }
     return o;
-  });
+  }, gray);
   await browser.close();
   server.closeAllConnections(); server.close();
   return out;

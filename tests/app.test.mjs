@@ -1,5 +1,5 @@
 // Uses the app like a person would:
-//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|bw|bw2|files]    (all by default)
+//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|bw|bw2|bw3|files]    (all by default)
 // Leaves screenshots and the saved files in OUT_DIR for tests/files.py.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -90,7 +90,7 @@ if (part('looks')) {
 const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
-check(names.length === 22 && seen.size === 22, `${seen.size} films give ${seen.size} different pictures`);
+check(names.length === 25 && seen.size === 25, `${seen.size} films give ${seen.size} different pictures`);
 await after(() => page.click('#film [data-value=fujifilm_velvia_100]'));
 await tab('paper');
 await shot('4-slide');
@@ -258,7 +258,7 @@ const m = await page.evaluate(() => window.app.memory);
 console.log(`     memory while zoomed: GPU ${(m.gpu / 1e6).toFixed(0)}, WebAssembly ${(m.wasm / 1e6).toFixed(0)}, JavaScript ${(m.js / 1e6).toFixed(0)} MB`);
 }
 
-if (part('bw') || part('bw2')) {
+if (part('bw') || part('bw2') || part('bw3')) {
 /** Pixels on screen whose three colours differ. The photo covers part of the stage; the rest is grey anyway. */
 const tinted = () => page.evaluate(async () => {
   await new Promise((k) => { requestAnimationFrame(() => requestAnimationFrame(k)); });
@@ -270,7 +270,7 @@ const tinted = () => page.evaluate(async () => {
 const text = (s) => page.textContent(s), hint = () => page.$eval('#hint > :not(.off)', (e) => e.textContent), film = (f) => page.click(`#film [data-value=${f}]`);
 const shownPapers = () => page.$$eval('#paper button:not([hidden])', (b) => b.map((e) => e.dataset.value).join());
 if (part('bw')) {
-check(await text('#bw-title') === 'Black and white (not part of spektrafilm)' && await page.$eval('#bw-title', (t) => { const b = []; for (let e = t.nextElementSibling; e; e = e.nextElementSibling) b.push(e.dataset.value); return b.join(); }) === 'kodak_trix400_d76_8min,ilford_hp5_plus', 'black and white has its own group, last in the row');
+check(await text('#bw-title') === 'Black and white (not part of spektrafilm)' && await page.$eval('#bw-title', (t) => { const b = []; for (let e = t.nextElementSibling; e; e = e.nextElementSibling) b.push(e.dataset.value); return b.join(); }) === 'kodak_trix400_d76_8min,ilford_hp5_plus,kodak_t_max_100,kodak_double_x_5222,agfa_apx_400', 'black and white has its own group, last in the row');
 await tab('paper');
 check(!(await shownPapers()).includes('mgrc') && (await shownPapers()).split(',').length === 8, 'colour film does not offer the black and white paper');
 await after(() => page.click('#paper [data-value=kodak_2383]'));
@@ -290,6 +290,29 @@ for (const [t, v] of [['grain', 200], ['grain', 0], ['halation', 500], ['halatio
   check((await after(() => slide(v))).hash !== trix.hash && await tinted() === 0 && (await after(() => page.click('#reset'))).hash === trix.hash, `${t} ${v}% changes the picture, stays grey, resets. Hint: ${h}`);
   check(!/matches spektrafilm|Red glow/.test(h), 'the hint is right for black and white');
 }
+}
+if (part('bw3')) {
+const seen = new Set([(await look()).hash]);
+for (const [f, name, label, rms] of [['kodak_t_max_100', 'T-Max 100', 'Kodak black and white · curve estimated', 'Kodak’s published RMS 8'],
+  ['kodak_double_x_5222', 'Double-X 5222', 'Kodak black and white cinema', 'Kodak’s published RMS 14'], ['agfa_apx_400', 'APX 400', 'Agfa black and white · developer assumed', 'Agfa’s published RMS 14']]) {
+  await tab('film');
+  const plain = await after(() => film(f));
+  await shot(`20-${f}`);
+  check(await text('#recipe') === `${name} · Multigrade RC Deluxe · 0 EV` && await text(`#film [data-value=${f}] small`) === label && await page.isHidden('#match'), `${name}: ${await text('#recipe')}, labelled “${label}”`);
+  check(!seen.has(plain.hash) && await tinted() === 0, 'a picture of its own, every pixel on screen neutral grey');
+  seen.add(plain.hash);
+  await tab('paper'); check(await shownPapers() === 'ilford_mgrc_deluxe_grade2', 'only on Multigrade');
+  await tab('grain'); check((await hint()).startsWith(`100% is ${rms}.`), await hint());
+  check((await after(() => slide(0))).hash !== plain.hash && await tinted() === 0 && (await after(() => page.click('#reset'))).hash === plain.hash, 'grain off changes the picture, stays grey, resets');
+  await page.click('#zoom'); await page.waitForTimeout(400); await settled();
+  check(await tinted() === 0 && (await view()).s === 1, 'actual pixels: neutral grey');
+  if (f === 'kodak_t_max_100') await shot('21-tmax-actual-pixels');
+  await page.click('#zoom'); await page.waitForTimeout(400); await settled();
+}
+await page.click('#about'); await page.locator('#bw-accuracy').scrollIntoViewIfNeeded(); await shot('22-credits-new');
+check(/T-Max 100, Kodak Double-X 5222 and Agfa APX 400 start from.*FLX Film Lab.*F-4016 and H-1-5222 and Agfa’s of 1995/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /T-Max 100 is an estimate.*Refinal, 6 minutes, is assumed/s.test(await text('#bw-accuracy')), 'About credits their sources and names what is estimated');
+await page.click('#info-close');
+await tab('film'); await after(() => film('kodak_portra_400'));
 }
 if (part('bw2')) {
 await tab('paper'); await after(() => page.click('#paper [data-value=kodak_2383]'));
@@ -402,6 +425,10 @@ const c200 = await after(() => page.click('#film [data-value=fujifilm_c200]'));
 check(c200.hash !== first.hash, 'offline: a film that was never used before works');
 const offlineBW = await after(() => page.click('#film [data-value=ilford_hp5_plus]'));
 check(![c200.hash, first.hash].includes(offlineBW.hash) && await page.textContent('#recipe') === 'HP5 Plus · Multigrade RC Deluxe · 0 EV', 'offline: black and white works too');
+for (const f of ['kodak_t_max_100', 'kodak_double_x_5222', 'agfa_apx_400']) {
+  const got = await after(() => page.click(`#film [data-value=${f}]`));
+  check(![c200.hash, first.hash, offlineBW.hash].includes(got.hash), `offline: ${await page.textContent('#recipe')} works too`);
+}
 await page.goto(`${url}web/test.html`);
 await page.waitForFunction(() => window.ready);
 check(true, 'offline: the speed test page opens');

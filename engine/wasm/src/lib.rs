@@ -235,8 +235,9 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
         r.grain.agx_particle_area_um2 = get("grain_area_um2")?;
         // One layer scatters light one way.
         r.halation.scatter_core_um = [get("scatter_um")?; 3];
-        r.halation.scatter_tail_um = [0.0; 3];
-        r.halation.scatter_tail_weight = [0.0; 3];
+        let or_none = |k: &str| own["pocket_darkroom"][k].as_f64().unwrap_or(0.0);
+        r.halation.scatter_tail_um = [or_none("scatter_tail_um"); 3];
+        r.halation.scatter_tail_weight = [or_none("scatter_tail_weight"); 3];
         // There are no couplers, but the by-products of development act the same
         // within the layer: they sharpen edges.
         let d = &mut r.dir_couplers;
@@ -246,8 +247,8 @@ pub fn calibrate(film: &str, print: &str, exposure_ev: f32) -> Result<Calibratio
         d.gamma_interlayer_g_to_rb = [0.0; 2];
         d.gamma_interlayer_b_to_rg = [0.0; 2];
         d.diffusion_size_um = get("edge_um")?;
-        d.diffusion_tail_um = 0.0;
-        d.diffusion_tail_weight = 0.0;
+        d.diffusion_tail_um = or_none("edge_tail_um");
+        d.diffusion_tail_weight = or_none("edge_tail_weight");
     }
     // Slide films with couplers of their own in spektrafilm 0.3.4
     // (`_apply_film_specifics`), which spektrafilm-rs does not apply.

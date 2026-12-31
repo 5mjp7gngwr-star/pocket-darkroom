@@ -41,7 +41,32 @@ profiles/ilford_hp5_plus.json
                  Fields spektrafilm does not know left out.
     (FLX)        The colour sensitivity, stored there as three identical columns,
                  now once. It replaces the one from Negs.
-All three        Exposure steps written with full precision (they differ by less
+profiles/kodak_t_max_100.json
+    (FLX)        Three identical columns, each a third of the density, made one.
+                 The curve replaced: D-76, small tank, 20 C, 6.5 minutes, worked
+                 out between those Kodak prints for 6 and 7.5 minutes (F-4016),
+                 at each exposure by the logarithm of the time. FLX's own is
+                 0.9% of the density range off this one. The colour sensitivity
+                 replaced by the curve Kodak prints for density 0.3 above base;
+                 FLX has the one for 1.0. With 0.3, Kodak's own filter factors
+                 come out closer: 3.9 for the red No. 25 in tungsten light where
+                 Kodak says 4, against 5.3 with 1.0.
+profiles/kodak_double_x_5222.json
+    (FLX)        Columns made one. The curve (D-96, 21 C, 6.5 minutes) read again
+                 from H-1-5222 (2022): FLX's was up to 1.2% of the density range
+                 off the chart. The colour sensitivity replaced by the curve for
+                 density 0.3 above fog, 400 to 670 nm; FLX has the one for 1.0,
+                 420 to 660 nm. Middle grey at 10 / EI 250, Kodak's own exposure.
+profiles/agfa_apx_400.json
+    (FLX)        Columns made one. Curve and colour sensitivity unchanged: they
+                 follow Agfa's chart to 0.3% and 0.01 log units.
+These three      The published RMS granularity (8, 14 and 14) sets the grain. The
+                 sharpness was fitted for this app (tools/bw_sharpness.py) to the
+                 maker's MTF chart. How much of the density each of the three
+                 grain layers has is as in FLX. The curve model in the files is
+                 still FLX's; nothing uses it for film.
+Tri-X, HP5 and Multigrade
+                 Exposure steps written with full precision (they differ by less
                  than 0.0000000001). A "pocket_darkroom" entry added, with these
                  changes and the size of the grain. The size was chosen so that
                  the grain measures RMS 17: Kodak's figure for Tri-X, an estimate
@@ -51,6 +76,6 @@ All three        Exposure steps written with full precision (they differ by less
                  strength of the edge effect worked out for each film's own
                  curve. For HP5 Plus this is an estimate too.
 ../original/bw.json
-                 The same three in one file. original/bw.py spreads the one
+                 All of them in one file. original/bw.py spreads the one
                  layer over spektrafilm's three while it runs.
 film/, tables.*  Tables made from them like the others.

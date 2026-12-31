@@ -39,14 +39,21 @@ What was changed is in `data/CHANGELOG.txt`; the unmodified files are in
 - Ilford HP5 Plus, colour sensitivity: Copyright (c) 2026 Felix Jablonka, from
   FLX Film Lab, <https://github.com/felixjablonka/flx-film-lab>, commit `84b2260`.
   It is an interpretation, because Ilford's chart has no labelled scale.
-- Sharpness of both films: the light scatter and the edge effect fitted to
+- Sharpness of Tri-X and HP5 Plus: the light scatter and the edge effect fitted to
   Kodak's MTF chart of Tri-X (F-4017) by Felix Jablonka for FLX Film Lab, same
   commit (`tools/bake/bw_mtf.py`, GPLv3). HP5 Plus gets the sharpness and the
   grain of Tri-X as an estimate: Ilford does not publish them.
+- Kodak T-Max 100, Kodak Double-X 5222 and Agfa APX 400: Copyright (c) 2026
+  Felix Jablonka, from FLX Film Lab, same commit. Changed: the curves of the two
+  Kodak films and their colour sensitivity were replaced by new readings of
+  Kodak's charts, and the sharpness of all three was fitted for this app to the
+  makers' MTF charts. The sheets: Kodak F-4016 (T-Max 100, June 2018), Kodak
+  H-1-5222 (Double-X, March 2022, and October 2003 for the colour sensitivity),
+  Agfa-Gevaert APX 400 (August 1995). The sheets themselves are not included.
 
 All use the profile format and film model of spektrafilm by Andrea Volpato.
-They were read from charts published by Kodak and by HARMAN technology (Ilford),
-who keep their rights in those charts and have not endorsed this app.
+They were read from charts published by Kodak, HARMAN technology (Ilford) and
+Agfa-Gevaert, who keep their rights in those charts and have not endorsed this app.
 The HP5 Plus curve was compared with a separate reading in Spektrafilm for
 Android by Akshay Sharma, <https://github.com/thetechgeekko/Spektrafilm-android>,
 commit `e70771c`; nothing of it is included.
