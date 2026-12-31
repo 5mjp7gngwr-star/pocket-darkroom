@@ -11,14 +11,15 @@ Version 1.0. Tested on an iPhone with Safari 27.2. Black and white is newer. It
 works on an iPhone 16 Pro too, tested with Tri-X and the corrected sharpness: the
 preview, Actual pixels, Save at 48 megapixels, Save with Original at 12
 megapixels, and offline in Airplane Mode. T-Max 100, Double-X 5222 and APX 400 are
-newer still and have not been tried on an iPhone yet, only in Chrome.
+newer still, and so is Neopan 100 Acros II. They have not been tried on an iPhone yet,
+only in Chrome.
 
 ## What it does
 
 - Opens DNG files: Apple ProRAW and Bayer raw, up to 48 megapixels.
 - 16 negative films on 8 papers, and 4 slide films.
-- Black and white: Kodak Tri-X 400, T-Max 100 and Double-X 5222, Ilford HP5 Plus
-  and Agfa APX 400, on Ilford Multigrade paper.
+- Black and white: Kodak Tri-X 400, T-Max 100 and Double-X 5222, Ilford HP5 Plus,
+  Agfa APX 400 and Fujifilm Neopan 100 Acros II, on Ilford Multigrade paper.
   These are not part of spektrafilm; see "Black and white" below.
 - Exposure in third stops (±3), grain and halation, with a live preview. Your own presets.
 - Pinch to zoom, actual pixels, and hold to compare with the undeveloped photo.
@@ -102,7 +103,7 @@ Not offered: `taps` and `debug.print_timings`, which inspect the program.
 
 ## Black and white
 
-spektrafilm has no black and white film. The app adds five, all printed on Ilford
+spektrafilm has no black and white film. The app adds six, all printed on Ilford
 Multigrade RC Deluxe, grade 2. Black and white film only goes on that paper, and
 colour film never does.
 
@@ -113,9 +114,10 @@ colour film never does.
 | Kodak T-Max 100 | D-76, small tank, 6.5 minutes, 20 °C | Curve |
 | Kodak Double-X 5222 | D-96, 6.5 minutes, 21 °C | |
 | Agfa APX 400 (Agfa-Gevaert's film of 1995) | Refinal, 6 minutes, 20 °C | The developer of the curve |
+| Fujifilm Neopan 100 Acros II | Microfine, small tank, 10 minutes, 20 °C | Sharpness |
 
-**Accurate here means matching the charts Kodak, Ilford and Agfa publish, not a
-real roll of film.** Nobody measured a roll, a developer or a print for this. Measured
+**Accurate here means matching the charts Kodak, Ilford, Agfa and Fujifilm publish,
+not a real roll of film.** Nobody measured a roll, a developer or a print for this. Measured
 on the density each engine really uses:
 
 | | Fast engine | Original |
@@ -203,9 +205,40 @@ readings. Where there are two figures, the first is the fast engine, the second 
 - **Sharpness** takes a wide part in addition to the narrow one: in the light
   scatter for Double-X and APX 400, in the edge effect for T-Max 100. One width
   alone missed the charts by 5 to 25%. Fitted with `tools/bw_sharpness.py`.
-- **Fujifilm Neopan 100 Acros II is left out.** Fujifilm publishes no sharpness
-  chart (MTF) for it, neither in AF3-0258E and AF3-0259E nor for the first Acros.
-  FLX Film Lab gives it the sharpness of T-Max 100, which cannot be checked.
+
+### Neopan 100 Acros II
+
+The profile comes from FLX Film Lab too. The curve and the colour sensitivity were read
+again from Fujifilm's data sheet AF3-0258E. The daylight is taken out of the colour chart,
+because Fujifilm describes it as a "spectrogram to daylight (5400K)".
+
+| | Limit | Fast engine | Original |
+| --- | --- | --- | --- |
+| Curve against Fujifilm's chart, worst | 1% of the density range | 0.08% | 0.08% |
+| Colour sensitivity at the 5 nm steps the app calculates with, worst | 0.03 log units | 0.000 | 0.000 |
+| Blue, green, red and deep red subjects in daylight, against the whole chart, worst | 0.03 stops | 0.023 | 0.023 |
+| The same colours as recorded from a photo, worst | 0.03 stops | **0.038, blue: missed** | **0.038, blue: missed** |
+| Sharpness against **the chart of T-Max 100, not Fujifilm's own**, 48 megapixels, worst | 5% | 3.6% | 3.6% |
+| The same at 12 megapixels, up to 36 and up to 50 cycles/mm | 5% | 3.1%, 3.2% | 3.1%, 3.2% |
+| Grain, RMS (Fujifilm publishes 7) | 3% | 6.9 to 7.0 | 7.0 |
+| Pixels that are not neutral grey | 0 | 0 | 0 |
+
+- **Against the whole colour chart it misses by 0.093 log units**, just before 650 nm,
+  where the limit is 0.03. spektrafilm counts light in fixed steps of 5 nm, and between
+  650 and 655 nm Fujifilm's curve drops almost upright. No values at those steps could
+  follow it: the best possible is 0.08. At the steps themselves the app uses Fujifilm's
+  own values, so the subjects above test what is lost between them.
+- **Deep red is the least certain part.** Fujifilm's chart and its factor for the red
+  No. 25 filter disagree by about one stop: from the chart it comes out at 4.2 in
+  daylight, where Fujifilm says 8.
+- **The miss in blue is at the edge of the chart.** The chart begins at 400 nm, and the
+  step there stands for 397.5 to 402.5 nm. If the film saw nothing below 400 nm, the app
+  would record a strong blue 0.038 stops too bright. With the chart held level for that
+  half step it is 0.008.
+- **Sharpness is an estimate, taken from T-Max 100**, because Fujifilm publishes no
+  chart (MTF), neither in AF3-0258E and AF3-0259E nor for the first Acros. The two
+  films resolve nearly the same: 60 and 200 lines/mm at low and high contrast, against
+  63 and 200 for T-Max 100 (F-4016).
 
 ### Settings
 
@@ -272,7 +305,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
 
     ./tools/build.sh                        # rebuilds web/pkg
     python3 tools/kodak_mtf.py F4017.pdf    # reads the sharpness chart from Kodak's data sheet
-    python3 tools/bw_charts.py SHEETS       # reads the other makers' charts; needs pymupdf
+    python3 tools/bw_charts.py SHEETS       # reads the other makers' charts; needs pymupdf and colour-science
     python3 tools/bw_sharpness.py           # fits the sharpness to them
     python3 tools/bw_profiles.py            # rebuilds the black and white profiles from sources/
     node tools/bake.mjs                     # rebuilds the film and paper tables
@@ -301,8 +334,8 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     # black and white; HP5.json is ilford_hp5_plus_400.json from Spektrafilm for Android
     python tests/black_white.py original OUT5 linear_prophoto.tif && node tests/black_white.mjs OUT5
     python tests/black_white.py report OUT5 HP5.json             # also: needed OUT5
-    python tests/black_white.py original OUT6 linear_prophoto.tif films=kodak_t_max_100,kodak_double_x_5222,agfa_apx_400
-    node tests/black_white.mjs OUT6 && python tests/black_white.py report OUT6 films=kodak_t_max_100,kodak_double_x_5222,agfa_apx_400
+    python tests/black_white.py original OUT6 linear_prophoto.tif films=kodak_t_max_100,kodak_double_x_5222,agfa_apx_400,fujifilm_neopan_100_acros_ii
+    node tests/black_white.mjs OUT6 && python tests/black_white.py report OUT6 films=kodak_t_max_100,kodak_double_x_5222,agfa_apx_400,fujifilm_neopan_100_acros_ii
     # is the output still that of an earlier version, byte for byte?
     node tests/unchanged.mjs OLD_CHECKOUT DNG/portrait.dng && python tests/unchanged.py OLD_CHECKOUT
 
@@ -333,14 +366,16 @@ manufacturer; film names are trademarks of their owners.
 | Ilford HP5 Plus curve, from [Negs](https://github.com/bobbygeo/negs) `9c77ee9`, whose data is from [Fotufilm](https://github.com/DhaliwalX/fotufilm-engine) | MUAStudio Inc. | CC BY-SA 4.0 (the same) |
 | Sharpness of Tri-X and HP5 Plus, the fit to Kodak's chart, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | GPLv3 |
 | Kodak T-Max 100, Kodak Double-X 5222 and Agfa APX 400, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260`; the curves and colour sensitivity of the Kodak films and the sharpness of all three replaced | Felix Jablonka | CC BY-SA 4.0 (the same) |
+| Fujifilm Neopan 100 Acros II, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260`; the curve, colour sensitivity and sharpness replaced | Felix Jablonka | CC BY-SA 4.0 (the same) |
 | Ilford HP5 Plus colour sensitivity, from [FLX Film Lab](https://github.com/felixjablonka/flx-film-lab) `84b2260` | Felix Jablonka | CC BY-SA 4.0 (the same) |
 | [spektrafilm-rs](https://github.com/turbasvin/spektrafilm-rs), the base of the fast engine | turbasvin | GPLv3 |
 | [Pyodide](https://github.com/pyodide/pyodide), Python in the browser | The Pyodide developers | MPL-2.0 |
 
 The charts were published by the makers, who keep their rights in them: Kodak
 F-4017 (Tri-X), F-4016 (T-Max 100) and H-1-5222 (Double-X), HARMAN technology
-(Ilford) for HP5 Plus and Multigrade, and Agfa-Gevaert (APX 400). The data sheets are
-not in this repository; `sources/black-and-white` lists where they are.
+(Ilford) for HP5 Plus and Multigrade, Agfa-Gevaert (APX 400) and Fujifilm AF3-0258E
+(Neopan 100 Acros II). The data sheets are not in this repository;
+`sources/black-and-white` lists where they are.
 
 Full credits are in `web/NOTICE.txt`. The licences of all other libraries are in
 `web/THIRD_PARTY.txt` and `web/original/THIRD_PARTY.txt`.

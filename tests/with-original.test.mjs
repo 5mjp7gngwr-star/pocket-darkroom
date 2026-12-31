@@ -61,7 +61,7 @@ if (part === 'match') {
     { film: 'kodak_vision3_250d', paper: 'kodak_2383', ev: -2 / 3, grain: 1.5, halation: 2 }, { film: 'kodak_gold_200', paper: 'fujifilm_crystal_archive_typeii', ev: 2 / 3 },
     { film: 'fujifilm_velvia_100', ev: -1 }, { film: 'kodak_kodachrome_64', grain: 1.5, halation: 3 },
     { film: 'kodak_trix400_d76_8min' }, { film: 'ilford_hp5_plus', ev: 1 / 3, grain: 1.5, halation: 3 },
-    { film: 'kodak_t_max_100' }, { film: 'kodak_double_x_5222', ev: 1 / 3, halation: 3 }, { film: 'agfa_apx_400', grain: 1.5 }];
+    { film: 'kodak_t_max_100' }, { film: 'kodak_double_x_5222', ev: 1 / 3, halation: 3 }, { film: 'agfa_apx_400', grain: 1.5 }, { film: 'fujifilm_neopan_100_acros_ii', ev: -1 / 3 }];
   for (const [i, l] of LOOKS.entries()) {
     if (i % of !== turn) continue;
     await setLook(l);
@@ -70,7 +70,7 @@ if (part === 'match') {
     await plan('tiff');
     const n = await notes();
     check(/no exact equivalent/.test(n) === !!(l.grain && l.grain !== 1), `look ${i}: ${n.split('\n').at(-1)}`);
-    check(/not part of spektrafilm/.test(n) === /trix|hp5|t_max|double_x|apx/.test(l.film), 'says so for black and white, and only then');
+    check(/not part of spektrafilm/.test(n) === /trix|hp5|t_max|double_x|apx|acros/.test(l.film), 'says so for black and white, and only then');
     check(!/_|=|random in every/.test(n) && /grain is the same every time/.test(n) === (l.grain !== 0) && /glare is random/.test(n) === !/velvia|kodachrome/.test(l.film), 'plain words, and the right remarks about grain and glare');
     await page.click('#begin');
     await take(`${i}-original.tif`);

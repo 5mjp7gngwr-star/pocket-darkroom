@@ -30,12 +30,14 @@ FLAT = 1024
 # Sharpness: line patterns in cycles per millimetre of film, faint ones as for any MTF.
 LINES, FAINT, LONG = (2.4, 3, 4, 5, 6.5, 8, 10, 13, 16, 20, 24, 30, 36, 43, 50, 60, 71), .1, 3000
 FINER = (85, 100, 112)  # as fine as 48 MP can hold, for films whose chart goes there
-TMAX, XX, APX = "kodak_t_max_100", "kodak_double_x_5222", "agfa_apx_400"
+TMAX, XX, APX, ACROS = "kodak_t_max_100", "kodak_double_x_5222", "agfa_apx_400", "fujifilm_neopan_100_acros_ii"
 # Each film against its own maker's charts: curve, where middle grey is on its scale (None: 1.007
 # above the speed point, which is 0.10 above the base), sensitivity, sharpness, RMS granularity.
 NEW = {TMAX: ("Kodak", None, None, "tmax100-sensitivity-d0.3", "tmax100-mtf", 8),
        XX: ("Kodak", "doublex-d96-6.5min", np.log10(10 / 250), "doublex-sensitivity-d0.3", "doublex-mtf", 14),
-       APX: ("Agfa", "apx400-curve", None, "apx400-sensitivity-d1.0", "apx400-mtf", 14)}
+       APX: ("Agfa", "apx400-curve", None, "apx400-sensitivity-d1.0", "apx400-mtf", 14),
+       # Fujifilm publishes no sharpness chart: this one is T-Max 100's, and the film's sharpness an estimate.
+       ACROS: ("Fujifilm", "acros2-microfine-10min", None, "acros2-sensitivity", "tmax100-mtf", 7)}
 RMS = {TRIX: 17, HP5: 17} | {s: v[5] for s, v in NEW.items()}
 FILMS = [s for s in (TRIX, HP5, *NEW) if not only or s in only[0]]
 own = {s: json.loads((root / f"web/data/profiles/{s}.json").read_text())["data"] for s in (TRIX, HP5, *NEW, PAPER)}
@@ -58,6 +60,24 @@ def tmax_between(minutes, short, long):
     return x, np.interp(x, *a) * (1 - k) + np.interp(x, *b) * k
 
 
+# Typical subjects by the light they reflect, from their dark to their bright colours. For each: how
+# a film that follows its maker's whole chart would record it, against grey, and how this one does.
+FINE = np.arange(400, 701, .5)
+SUBJECTS = {"grey": np.full(len(FINE), .184), "blue": .05 + .8 * np.exp(-((FINE - 450) / 30) ** 2 / 2), "green": .05 + .8 * np.exp(-((FINE - 540) / 35) ** 2 / 2),
+            "red": .05 + .8 / (1 + np.exp(-(FINE - 600) / 8)), "deep red": .05 + .8 / (1 + np.exp(-(FINE - 640) / 6))}
+PATCH = 400
+
+
+def subject_colours():
+    """The subjects in daylight, in the photo's colours: linear ProPhoto, white at 1."""
+    import colour
+    eye = colour.MSDS_CMFS["CIE 1931 2 Degree Standard Observer"]
+    light = np.interp(FINE, *(lambda d: (d.wavelengths, d.values))(colour.SDS_ILLUMINANTS["D55"]))
+    xyz = np.stack([np.interp(FINE, eye.wavelengths, eye.values[:, i]) for i in range(3)])
+    white, to = xyz @ light, colour.RGB_COLOURSPACES["ProPhoto RGB"]
+    return np.array([colour.XYZ_to_RGB(xyz @ (light * v) / white[1], to, illuminant=colour.XYZ_to_xy(white), chromatic_adaptation_transform="CAT02") for v in SUBJECTS.values()])
+
+
 def curve(stock):
     d = own[stock]
     y = np.array(d["density_curves"])[:, 0]
@@ -71,6 +91,8 @@ def images():
     for s in FILMS:
         x, y = curve(s)
         im[f"one {s}"] = np.full((FLAT, FLAT, 3), GREY * 10 ** np.interp(1, y, x))
+    if ACROS in FILMS:
+        im["subjects"] = subject_colours().repeat(PATCH, 0)[None].repeat(3, 0)
     for k, um in SIZES.items():
         for f in LINES + (FINER if set(FILMS) & set(NEW) else ()):
             if f * um / 1000 < .5:  # finer lines than two pixels cannot be in a photo
@@ -86,6 +108,8 @@ def images():
 def jobs(names):
     still = dict(grain=0, halation=0, glare=False, ev=0, um=6.)
     j = [dict(still, name=f"film {s}", film=s, image="ramp", tap="film") for s in FILMS]
+    if ACROS in FILMS:
+        j.append(dict(still, name="subjects", film=ACROS, image="subjects", tap="film"))
     if TRIX in FILMS:
         j += [dict(still, name=f"paper {k}", film=TRIX, image="ramp", tap="paper", light=k) for k in (-1, 0, 1.2)]
     j += [dict(still, name=f"grain {s} {k}", film=s, image=f"one {s}", tap="film", um=um, grain=1) for s in FILMS for k, um in SIZES.items()]
@@ -198,11 +222,63 @@ def new_film(s, get, ramp):
     import bw
     wave, v = sheet(sens)
     for e, got in (("fast", np.array(d["log_sensitivity"], float)[:, 0]), ("original", bw.profile(s).data.log_sensitivity[:, 0])):
+        if s == ACROS:
+            in_steps(s, e, np.array(d["wavelengths"]), got, wave, v, get)
+            continue
         got = np.interp(wave, d["wavelengths"], got)  # not a number next to where the profile has none
         m = ~np.isnan(got) & (wave >= 400)
         off = got[m] - v[m]
         off -= (off.max() + off.min()) / 2  # the height is checked with the curve
         check(abs(off).max() < .03, f"2 {e:8} {s} colour sensitivity, {m.sum()} of {(wave >= 400).sum()} points, {wave[m][0]:.0f} to {wave[m][-1]:.0f} nm: worst {abs(off).max():.4f} log units")
+
+
+def in_steps(s, e, steps, got, wave, v, get):
+    """Acros II only. Its chart drops almost upright between 650 and 655 nm, and spektrafilm counts
+    light in steps of 5 nm: no numbers at those steps follow the whole chart within 0.03. So the
+    chart is compared at the steps, and what is lost between them is measured on subjects."""
+    m = ~np.isnan(got)
+    off = got[m] - np.interp(steps[m], wave, v)
+    height = (off.max() + off.min()) / 2
+    check(abs(off - height).max() < .03 and steps[m][0] == 400 and steps[m][-1] == 660,
+          f"2 {e:8} {s} colour sensitivity at the {m.sum()} steps of 5 nm it is used at, {steps[m][0]:.0f} to {steps[m][-1]:.0f} nm: worst {abs(off - height).max():.4f} log units")
+    k = (wave >= 400) & (wave <= 660)
+    whole = (np.interp(wave, steps, got) - v)[k]
+    whole -= (whole.max() + whole.min()) / 2
+    i = abs(whole).argmax()
+    print(f"     {e:8} {s} the same against the whole chart: worst {abs(whole).max():.4f} log units, at {wave[k][i]:.1f} nm; see README")
+
+    chart = np.where(FINE <= wave[-1], 10 ** np.interp(FINE, wave, v), 0)
+    mine, tell = np.where(m, 10 ** np.nan_to_num(got), 0), lambda q: ", ".join(f"{n} {o:+.4f}" for n, o in zip(list(SUBJECTS)[1:], q))
+    # The subjects as they are, in daylight.
+    import colour
+    day = colour.SDS_ILLUMINANTS["D55"]
+    light = np.interp(FINE, day.wavelengths, day.values)
+    a = np.array([(chart * light * r).sum() for r in SUBJECTS.values()])
+    b = np.array([(mine * np.interp(steps, FINE, light * r, left=0, right=0)).sum() for r in SUBJECTS.values()])
+    q = np.log2(b[1:] / b[0] / (a[1:] / a[0]))
+    check(abs(q).max() < .03, f"2 {e:8} {s} subjects by their own light, stops off the whole chart: {tell(q)}")
+    # What the engine recorded of them in a photo, read back from the film's density. A photo has
+    # three numbers for a colour, and spektrafilm makes light of them; the chart is given that light.
+    from spektrafilm.profiles.io import Hanatos2025SensitivityAdaptation as Plain
+    from spektrafilm.runtime.params_schema import IOParams
+    from spektrafilm.utils import spectral_upsampling as up
+    plain, squeeze = Plain(reference_illuminant="D55", apply_window=False, apply_surface=False), IOParams().input_gamut_compress
+    x, y = curve(s)
+    row = get("subjects", e)[1].astype(float).reshape(len(SUBJECTS), PATCH)[:, PATCH // 2 - 20:PATCH // 2 + 20].mean(1)
+    n = np.searchsorted(y, 1e-4)
+    b = 10 ** np.interp(row, y[n:], x[n:])
+    every, spectra = np.arange(380, 780.1, .5), up.HANATOS2025_SPECTRA_LUT
+    between = np.stack([np.interp(every, steps, q) for q in np.eye(len(steps))])  # light between two steps, evened
+
+    def off_chart(start):
+        fine = np.where((every >= start) & (every <= wave[-1]), 10 ** np.interp(every, wave, v), 0)
+        table = up.compute_hanatos2025_tc_lut(np.repeat((between @ fine)[:, None], 3, 1), plain, squeeze)
+        a = up.rgb_to_raw_hanatos2025(subject_colours()[None], None, "ProPhoto RGB", False, "D55", table)[0, :, 0]
+        return np.log2(b[1:] / b[0] / (a[1:] / a[0]))
+    q = off_chart(400)
+    check(abs(q).max() < .03, f"2 {e:8} {s} subjects as recorded from a photo, stops off the whole chart: {tell(q)}")
+    # The step at 400 nm stands for 397.5 to 402.5, but the chart says nothing below 400.
+    print(f"     {e:8} {s} the same with the chart held level for that half step: {tell(off_chart(397.5))}")
 
 
 def report():
@@ -276,7 +352,9 @@ def report():
                     d = np.interp(x[k], own[HP5]["log_exposure"], np.array(own[HP5]["density_curves_layers"], float)[:, :, 0].sum(1)) - y[k]
                     check(abs(d).max() < .01 * size, f"3 {e:8} HP5 curve, the same with grain on (from the profile's layers): worst {100 * abs(d).max() / size:.2f}%")
     for s in FILMS:
-        maker = NEW[s][0] if s in NEW else "Kodak"
+        maker = NEW[s][0] if s in NEW and s != ACROS else "Kodak"
+        if s == ACROS:
+            print(f"     {s}: Fujifilm publishes no sharpness chart. What follows is measured against KODAK'S CHART OF T-MAX 100, not Fujifilm's own")
         kodak = sheet(NEW[s][4] if s in NEW else "../kodak-f4017/trix400-mtf")
         for k, um in SIZES.items():
             rows = [(f, np.exp(np.interp(np.log(f), *np.log(kodak))), *(100 * response(by_file(f"sharp {s} lines {f} at {k}", e), s, f, um) for e in ("fast", "original")))
@@ -290,7 +368,7 @@ def report():
             for i, e in enumerate(("fast", "original")):
                 off = {f: 100 * (got[i] / want - 1) for f, want, *got in rows if f <= fine}
                 worst = max(off, key=lambda f: abs(off[f]))
-                check(abs(off[worst]) < 5, f"8 {e:8} {s} sharpness at {k}, {min(off)} to {max(off)} cycles/mm: worst {off[worst]:+.1f}% of {maker}'s response, at {worst}")
+                check(abs(off[worst]) < 5, f"8 {e:8} {s} sharpness at {k}, {min(off)} to {max(off)} cycles/mm: worst {off[worst]:+.1f}% of {maker}'s response{' for T-Max 100' if s == ACROS else ''}, at {worst}")
                 beyond = [f"{100 * (got[i] / want - 1):+.1f}% at {f}" for f, want, *got in rows if f > fine]
                 if beyond and s in NEW and all(abs(got[i] / want - 1) < .05 for f, want, *got in rows if f > fine):
                     check(True, f"8 {e:8} {s} sharpness at {k}, finer than that: {', '.join(beyond)} cycles/mm")

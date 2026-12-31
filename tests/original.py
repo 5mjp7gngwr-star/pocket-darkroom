@@ -65,7 +65,8 @@ def cases():
     bw = "ilford_mgrc_deluxe_grade2"  # not spektrafilm's own: original/bw.py
     c += [("black and white, Tri-X", "kodak_trix400_d76_8min", bw, STILL), ("black and white, HP5, grain", "ilford_hp5_plus", bw, {**STILL, g + "active": True}),
           ("black and white, T-Max", "kodak_t_max_100", bw, STILL), ("black and white, Double-X", "kodak_double_x_5222", bw, STILL),
-          ("black and white, APX, grain", "agfa_apx_400", bw, {**STILL, g + "active": True})]
+          ("black and white, APX, grain", "agfa_apx_400", bw, {**STILL, g + "active": True}),
+          ("black and white, Acros II", "fujifilm_neopan_100_acros_ii", bw, STILL)]
     c += [("grain on slide", "fujifilm_provia_100f", end, {**STILL, g + "active": True})]
     return [{"id": i, "name": n, "film": f, "paper": p, "changes": {**SMALL, **s}} for i, (n, f, p, s) in enumerate(c)]
 
