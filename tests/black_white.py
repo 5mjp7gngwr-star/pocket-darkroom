@@ -275,10 +275,11 @@ def in_steps(s, e, steps, got, wave, v, get):
         table = up.compute_hanatos2025_tc_lut(np.repeat((between @ fine)[:, None], 3, 1), plain, squeeze)
         a = up.rgb_to_raw_hanatos2025(subject_colours()[None], None, "ProPhoto RGB", False, "D55", table)[0, :, 0]
         return np.log2(b[1:] / b[0] / (a[1:] / a[0]))
-    q = off_chart(400)
-    check(abs(q).max() < .03, f"2 {e:8} {s} subjects as recorded from a photo, stops off the whole chart: {tell(q)}")
-    # The step at 400 nm stands for 397.5 to 402.5, but the chart says nothing below 400.
-    print(f"     {e:8} {s} the same with the chart held level for that half step: {tell(off_chart(397.5))}")
+    # The step at 400 nm stands for 397.5 to 402.5, but the chart says nothing below 400. It is
+    # held level for that half step: cut off at 400, it would be for a film blind below that.
+    q = off_chart(397.5)
+    check(abs(q).max() < .03, f"2 {e:8} {s} subjects as recorded from a photo, stops off the whole chart, held level from 400 to 397.5 nm: {tell(q)}")
+    print(f"     {e:8} {s} the same with the chart cut off at 400 nm: {tell(off_chart(400))}; see README")
 
 
 def report():

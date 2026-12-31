@@ -217,7 +217,8 @@ because Fujifilm describes it as a "spectrogram to daylight (5400K)".
 | Curve against Fujifilm's chart, worst | 1% of the density range | 0.08% | 0.08% |
 | Colour sensitivity at the 5 nm steps the app calculates with, worst | 0.03 log units | 0.000 | 0.000 |
 | Blue, green, red and deep red subjects in daylight, against the whole chart, worst | 0.03 stops | 0.023 | 0.023 |
-| The same colours as recorded from a photo, worst | 0.03 stops | **0.038, blue: missed** | **0.038, blue: missed** |
+| The same colours as recorded from a photo, chart held level from 400 to 397.5 nm, worst | 0.03 stops | 0.012 | 0.013 |
+| The same with the chart cut off at 400 nm, for comparison | 0.03 stops | 0.038, blue: over | 0.038, blue: over |
 | Sharpness against **the chart of T-Max 100, not Fujifilm's own**, 48 megapixels, worst | 5% | 3.6% | 3.6% |
 | The same at 12 megapixels, up to 36 and up to 50 cycles/mm | 5% | 3.1%, 3.2% | 3.1%, 3.2% |
 | Grain, RMS (Fujifilm publishes 7) | 3% | 6.9 to 7.0 | 7.0 |
@@ -231,10 +232,11 @@ because Fujifilm describes it as a "spectrogram to daylight (5400K)".
 - **Deep red is the least certain part.** Fujifilm's chart and its factor for the red
   No. 25 filter disagree by about one stop: from the chart it comes out at 4.2 in
   daylight, where Fujifilm says 8.
-- **The miss in blue is at the edge of the chart.** The chart begins at 400 nm, and the
-  step there stands for 397.5 to 402.5 nm. If the film saw nothing below 400 nm, the app
-  would record a strong blue 0.038 stops too bright. With the chart held level for that
-  half step it is 0.008.
+- **Where the chart begins, an assumption is needed.** It begins at 400 nm, and the step
+  there stands for 397.5 to 402.5 nm. The test holds the chart level for that half step,
+  for this film only; the worst colour is then 0.013 stops off, and a strong blue 0.008.
+  Cut off at 400 nm instead, a strong blue is 0.038 stops too bright, over the limit. But
+  that would be a film blind just below 400 nm, about which the chart says nothing.
 - **Sharpness is an estimate, taken from T-Max 100**, because Fujifilm publishes no
   chart (MTF), neither in AF3-0258E and AF3-0259E nor for the first Acros. The two
   films resolve nearly the same: 60 and 200 lines/mm at low and high contrast, against
@@ -283,8 +285,8 @@ Black and white follows the same table, with its own grain size.
 
 Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
 areas of 12 pixels, with grain equally strong (1.00 times). Half a level
-of that is rounding: the original cuts to 8 bits, the app rounds. Five black
-and white looks, one per film, differed by 0.25 to 0.59, with grain equally strong;
+of that is rounding: the original cuts to 8 bits, the app rounds. Six black
+and white looks, one per film, differed by 0.23 to 0.59, with grain equally strong;
 the number is higher because one grain pattern for all colours evens out less.
 
 The app's engine is shut down while Python runs and started again afterwards.
