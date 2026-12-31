@@ -122,6 +122,39 @@ for (const [focal35, W, H, square] of [[null, 8064, 6048, false], [null, 8064, 6
   const o = s.region(1600, H / 2, 400, 1), centre = [0, 1, 2].map((c) => { let a = 0, b = 0; for (let x = 0; x < 400; x++) { const v = Math.max(0, o[x * 3 + c] - .12); a += v; b += v * x; } return 1600 + b / a + .5; });
   check(centre[0] < centre[1] && centre[1] < centre[2] && centre[2] - centre[0] < 12 && Math.abs(centre[1] - line) > 8, `it bends and fringes slightly: a line at ${line} comes out at ${centre.map((v) => v.toFixed(1)).join(', ')} (red, green, blue) of ${W}`);
 }
+{
+  // Light leaks: at the edges at 50%, everywhere at 100%, and smoothly from one to the other.
+  // Measured in the red light, which gets furthest, as stops that it adds to a middle grey.
+  // The middle is the middle half of the width and of the height.
+  const N = 250, seeds = Array.from({ length: N }, (_, i) => 1 + i * 398_939 % 999_999), GREY = .184; // from the numbers Shuffle draws
+  const light = (W, H, leak, seed) => {
+    const black = new Float32Array(W * H * 3), small = { width: W, height: H, data: black, ev: 0 }, s = lab.arraySource(W, H, black);
+    return lab.throughCamera(s, small, s, camera({ leak, seed })).region(0, 0, W, H).filter((_, i) => i % 3 === 0).map((v) => Math.log2(1 + v / GREY));
+  };
+  const inside = (d, W, H) => { let top = 0, sum = 0, n = 0; for (let y = H / 4; y < H * 3 / 4; y++) for (let x = W / 4; x < W * 3 / 4; x++) { const v = d[y * W + x]; top = Math.max(top, v); sum += 2 ** v - 1; n++; } return [top, Math.log2(1 + sum / n)]; };
+  const most = (d) => d.reduce((a, b) => Math.max(a, b), 0);
+  let middle = 0, edge = Infinity, flood = Infinity, tinted = 0;
+  for (const [W, H] of [[256, 192], [192, 256], [192, 192]]) for (const seed of seeds) {
+    const half = light(W, H, .5, seed);
+    middle = Math.max(middle, inside(half, W, H)[0]); edge = Math.min(edge, most(half)); tinted = Math.max(tinted, half.filter((v) => v > 1 / 3).length / half.length);
+    flood = Math.min(flood, inside(light(W, H, 1, seed), W, H)[1]);
+  }
+  check(new Set(seeds).size === N && middle < 1 / 30, `light leak at 50%, ${N} shuffles, each level, upright and square: at most ${middle.toFixed(4)} stops anywhere in the middle half (limit 1/30, a tenth of an exposure step)`);
+  check(edge > 1, `and every one is there to see: ${edge.toFixed(2)} stops or more at the edge (limit 1); it shows, with a third of a stop, on ${pct(tinted)} of the photo at most`);
+  check(flood > 1, `at 100% every one floods the middle: ${flood.toFixed(2)} stops or more on average (limit 1)`);
+  // Every notch of the slider for some, every tenth for all.
+  let less = 0, jump = 0, stuck = 0;
+  for (const [list, by] of [[seeds.slice(0, 20), 1], [seeds, 10]]) for (const seed of list) {
+    let was = light(128, 96, 0, seed), mid = 0;
+    for (let n = by; n <= 100; n += by) {
+      const d = light(128, 96, n / 100, seed), m = inside(d, 128, 96)[1];
+      for (let i = 0; i < d.length; i++) { less = Math.min(less, d[i] - was[i]); if (by === 1) jump = Math.max(jump, d[i] - was[i]); }
+      if (n > 50 && m <= mid) stuck++;
+      [was, mid] = [d, m];
+    }
+  }
+  check(less > -1e-6 && !stuck && jump < 1 / 3, `in between it only grows, everywhere, and in the middle with every step above 50%; one notch of the slider changes no place by more than ${jump.toFixed(2)} stops (limit 1/3, one exposure step)`);
+}
 const scene = () => { const W = 3000, H = 2250, a = (k, p) => (x) => .5 + .45 * Math.sin(x / k + p); return photo(W, H, [[a(3.1, 0), a(5.3, 1)], [a(61, 2), a(97, 0)], [(x) => (x % 700 < 9 ? 20 : 0), (y) => (y % 600 < 9 ? 1 : 0)]]); };
 {
   const p = scene(), W = 3000, H = 2250;

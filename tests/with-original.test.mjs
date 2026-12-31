@@ -50,10 +50,13 @@ async function setLook(l) {
     if (!await page.isVisible('#strength') || await page.getAttribute('#strength', 'aria-label') !== (n === 'toy' ? 'Toy lens strength' : 'Light leak strength')) await page.click(`#effects [data-effect=${n}]`);
     await page.evaluate((v) => { const r = document.getElementById('strength'); r.value = v; r.dispatchEvent(new Event('input')); }, l[n] * 100);
   }
+  if (l.leak) await shuffle(l.seed ?? 1);
   const is = await page.evaluate(() => window.app.look);
-  if ((l.lens ?? 'none') !== is.lens || (l.leak ?? 0) !== is.leak || !!l.square !== is.square || (l.toy && l.toy !== is.toy)) throw new Error(`the camera is set wrong: ${JSON.stringify(is)}`);
+  if ((l.lens ?? 'none') !== is.lens || (l.leak ?? 0) !== is.leak || (l.leak && (l.seed ?? 1) !== is.seed) || !!l.square !== is.square || (l.toy && l.toy !== is.toy)) throw new Error(`the camera is set wrong: ${JSON.stringify(is)}`);
   await settled();
 }
+/** The Shuffle button, with chance giving this number. */
+const shuffle = (seed) => page.evaluate((s) => { const r = Math.random; Math.random = () => (s - 0.5) / 999999; document.getElementById('shuffle').click(); Math.random = r; if (window.app.look.seed !== s) throw new Error(`leak ${window.app.look.seed} instead of ${s}`); }, seed);
 const plan = async (format) => { await page.click('#save'); await page.click(`#${format}`); await page.click('#original'); await page.waitForSelector('#begin:not([disabled])'); };
 const take = async (name) => {
   await page.waitForFunction(() => /^(Ready|Original could not)/.test(document.getElementById('sheet-title').textContent), null, { timeout: 900000 });
@@ -75,10 +78,18 @@ if (part === 'match') {
     { film: 'kodak_trix400_d76_8min' }, { film: 'ilford_hp5_plus', ev: 1 / 3, grain: 1.5, halation: 3 },
     { film: 'kodak_t_max_100' }, { film: 'kodak_double_x_5222', ev: 1 / 3, halation: 3 }, { film: 'agfa_apx_400', grain: 1.5 }, { film: 'fujifilm_neopan_100_acros_ii', ev: -1 / 3 },
     { lens: 'pinhole' }, { lens: 'pinhole-soft', film: 'fujifilm_velvia_100', ev: 1 }, { lens: 'toy', toy: 0.5 }, { lens: 'toy', toy: 1, film: 'kodak_gold_200', ev: -1 / 3 }, { leak: 0.5, ev: 2 / 3 }, { leak: 1, film: 'fujifilm_velvia_100' }, { square: true },
-    { lens: 'pinhole', leak: 0.5, square: true, film: 'ilford_hp5_plus' }, { lens: 'toy', toy: 0.8, leak: 0.6, square: true, film: 'kodak_t_max_100', ev: 1 / 3 }];
+    { lens: 'pinhole', leak: 0.5, square: true, film: 'ilford_hp5_plus' }, { lens: 'toy', toy: 0.8, leak: 0.6, square: true, film: 'kodak_t_max_100', ev: 1 / 3 },
+    { leak: 0.5, seed: 236068 }, { leak: 0.5, seed: 854102, square: true, film: 'fujifilm_velvia_100', ev: 1 / 3 }];
+  // The photo on screen, for tests/match.py: is it the leak that is saved?
+  const screen = async (name) => fs.writeFileSync(path.join(out, name), JSON.stringify(await page.evaluate(() => { const c = document.getElementById('photo'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; return { matrix: window.app.view.matrix, w: c.width, h: c.height, data: Array.from(d.filter((_, i) => i % 4 < 3)) }; })));
   for (const [i, l] of LOOKS.entries()) {
     if (i % of !== turn || i < from) continue;
     await setLook(l);
+    if (l.leak) {
+      const seed = await page.evaluate(() => window.app.look.seed);
+      await shuffle(seed + 1); await settled(); await screen(`${i}-other.screen`); // another leak: the comparison must notice
+      await shuffle(seed); await settled(); await screen(`${i}-preview.screen`);
+    }
     await page.click('#save'); await page.click('#tiff'); await page.click('#fast');
     await take(`${i}-fast.tif`);
     await plan('tiff');

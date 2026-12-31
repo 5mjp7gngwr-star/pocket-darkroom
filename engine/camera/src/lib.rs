@@ -349,6 +349,8 @@ fn random(state: &mut u32) -> f64 {
 
 /// Light that got into the camera at the edges, for a frame of w to h, in greys.
 /// Deep in the film only red is left of it; close to the gap it is yellow.
+/// Up to half strength it stays at the edges, at full strength it floods the frame:
+/// it gets brighter, reaches further and spreads, never less anywhere.
 pub fn leak(w: usize, h: usize, strength: f64, seed: u32) -> Image {
     let long = w.max(h) as f64;
     let (nw, nh) = ((w as f64 / long * 256.0).round() as usize, (h as f64 / long * 256.0).round() as usize);
@@ -359,21 +361,24 @@ pub fn leak(w: usize, h: usize, strength: f64, seed: u32) -> Image {
         let edge = (first + i * (1 + (random(&mut s) * 2.0) as usize)) % 4;
         let long = random(&mut s) < 0.35; // along the whole side, or a spot
         let wide = if long { 0.5 + 0.6 * random(&mut s) } else { 0.08 + 0.2 * random(&mut s) };
-        [edge as f64, 0.1 + 0.8 * random(&mut s), wide, 0.05 + 0.13 * random(&mut s), if i == 0 { 1.0 } else { 0.3 + 0.6 * random(&mut s) }, 0.6 * (random(&mut s) - 0.5)]
+        [edge as f64, 0.1 + 0.8 * random(&mut s), wide, 0.045 + 0.035 * random(&mut s), if i == 0 { 1.0 } else { 0.3 + 0.6 * random(&mut s) }, 0.6 * (random(&mut s) - 0.5)]
     }).collect();
     let top = 2f64.powf(5.0 * strength) - 1.0;
+    let flood = strength.powi(4); // 6% at half strength
     let mut out = Image { w: nw, h: nh, d: Vec::with_capacity(nw * nh * 3) };
     let (rw, rh) = (w as f64 / long, h as f64 / long);
+    let short = rw.min(rh);
     for y in 0..nh {
         for x in 0..nw {
             let (u, v) = ((x as f64 + 0.5) / nw as f64 * rw, (y as f64 + 0.5) / nh as f64 * rh);
             let mut rgb = [0f64; 3];
             for &[edge, along, wide, deep, bright, lean] in &gaps {
                 let (into, side, len) = match edge as usize { 0 => (v, u, rw), 1 => (rw - u, v, rh), 2 => (rh - v, u, rw), _ => (u, v, rh) };
-                let a = (side - along * len - lean * into) / (wide * (1.0 + 1.5 * into)); // it spreads, and may come in at a slant
+                let a = (side - along * len - lean * into) / ((wide + 0.8 * flood) * (1.0 + 1.5 * into)); // it spreads, and may come in at a slant
                 let k = bright * (-a * a).exp();
                 for (c, (part, depth)) in [(1.0, 1.0), (0.42, 0.62), (0.1, 0.42)].into_iter().enumerate() {
-                    rgb[c] += k * part * (-into / (deep * depth)).exp();
+                    let t = into / short / ((deep + 0.32 * flood) * depth);
+                    rgb[c] += k * part * (-t * t).exp();
                 }
             }
             out.d.extend(rgb.map(|v| (v * top) as f32));

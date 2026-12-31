@@ -341,7 +341,19 @@ is saved with the look, so the saved photo and a preset have the leak that you s
 gets deepest into the film, yellow stays near the gap. The light is added before
 development, so the film responds as it does to any other light: it saturates, and
 halation spreads it. It does not come through the lens, so the exposure slider does not
-change it. At full strength it is 5 stops brighter than middle grey at the gap.
+change it.
+
+The strength *s* (0 to 1) changes how bright the leak is and how far it gets:
+
+| | |
+| --- | --- |
+| Brightness at the gap | 2^(5*s*) − 1 middle greys: 2.5 stops above grey at 50%, 5 at 100% |
+| Falling off into the frame | exp(−(*t* / *D*)²), *t* in short sides of the frame |
+| Depth *D* for red | 0.045 to 0.08, by chance, plus 0.32 *s*⁴. Green gets 62% as far, blue 42% |
+| Along the edge | A spot, or most of the side; 0.8 *s*⁴ wider |
+
+Because of the fourth power a leak stays at the edges up to 50% and floods the photo at
+100%.
 
 ### Square
 
@@ -362,6 +374,10 @@ test: the pinhole's softness comes from Fresnel's integral for a point of light 
 | All effects off, Save with Original: 26 films | Identical | 26 of 26 |
 | Fast against Original, nine looks with effects: colour, mean | 1 dE2000 | 0.20 to 0.41 |
 | The same, 99th percentile | 3 dE2000 | 1.35 at most |
+| Light leaks at 50%, 250 shuffles in three shapes: light in the middle half of the width and height | 1/30 stop on a middle grey | 0.016 at most |
+| The same shuffles, at the edge | 1 stop or more | 2.5 or more |
+| The same shuffles at 100%, middle half on average | 1 stop or more | 1.9 or more |
+| One notch of the leak's slider, anywhere in the photo | 1/3 stop, never less light | 0.27 at most |
 | Black and white with each effect, and with toy lens, leak and square together | Neutral | Every pixel |
 | "Actual pixels" against the saved file, with effects | | 1 of 255 at most |
 
