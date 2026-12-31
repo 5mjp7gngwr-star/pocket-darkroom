@@ -14,7 +14,8 @@ megapixels, and offline in Airplane Mode. T-Max 100, Double-X 5222 and APX 400 a
 newer still, and so is Neopan 100 Acros II. They work on the iPhone 16 Pro as well:
 all four were tested zoomed in on the preview at 12 megapixels, and one of them also
 with Save, Save with Original, and offline in Airplane Mode. The four have not been
-tested at 48 megapixels on an iPhone.
+tested at 48 megapixels on an iPhone. The film browser and the camera effects are
+the newest part and have not been tried on an iPhone yet.
 
 ## What it does
 
@@ -23,6 +24,10 @@ tested at 48 megapixels on an iPhone.
 - Black and white: Kodak Tri-X 400, T-Max 100 and Double-X 5222, Ilford HP5 Plus,
   Agfa APX 400 and Fujifilm Neopan 100 Acros II, on Ilford Multigrade paper.
   These are not part of spektrafilm; see "Black and white" below.
+- A film browser: films by group, favorites first, and **Try all films**, which shows
+  your photo in every film with the exposure you have set.
+- Camera effects, off by default: pinhole, toy lens, light leaks and a square crop.
+  They are not part of the film or of spektrafilm; see "Camera effects" below.
 - Exposure in third stops (±3), grain and halation, with a live preview. Your own presets.
 - Pinch to zoom, actual pixels, and hold to compare with the undeveloped photo.
 - Saves JPEG or TIFF, with the date the photo was taken, but no location or camera data.
@@ -34,6 +39,9 @@ tested at 48 megapixels on an iPhone.
 1. In Photos, open a ProRAW photo, tap Share, then **Export Unmodified Original**, and save it to Files.
 2. Open the app and tap **Open** to choose that file.
 3. Choose a film and a paper, then adjust exposure, grain and halation.
+   **All films**, at the start of the film row, opens the browser. Tap a star to keep
+   a film in front, or **Try all films** to compare them on your photo.
+   **Camera** has the camera effects; a dot on the tab says that one is on.
 4. Tap **Save**, choose JPEG or TIFF, then:
    - **Save**: full size, in seconds.
    - **Save with Original**: about 80 seconds at 12 megapixels. The first time it
@@ -62,6 +70,7 @@ offline once About says "Ready to use offline".
 | Engine calibration | `engine/vendor/spektrafilm-rs`, `engine/wasm` | Rust to WebAssembly. Turns film and paper profiles into tables. |
 | Prepared tables | `tools/bake.mjs`, `web/tables.js`, `web/data` | The calibration of every film and paper, done ahead of time. Bit-identical to doing it on the phone. |
 | Raw decoder | `engine/dng` | Bayer and LinearRaw (Apple ProRAW) DNG, uncompressed, lossless JPEG or JPEG XL, to linear ProPhoto. Decodes only the raw tiles it needs. |
+| Camera effects | `engine/camera`, `web/camera.js` | Changes the light before either engine gets it. See below. |
 | Image processing | `web/shaders`, `web/engine.js` | WebGPU passes, run tile by tile with overlap. |
 | App | `web/index.html`, `app.js`, `app-worker.js`, `sw.js` | Interface, preview, saving, offline use. |
 | Files | `web/output.js`, `engine/wasm/src/jpeg.rs` | Full-size JPEG and TIFF, written strip by strip. |
@@ -271,6 +280,124 @@ worst in a photo. That comes from Python's quick approximation of wide blurs (se
 In the browser, Original gives the same black and white pixels as on a desktop
 computer, all of them, grain included.
 
+## Camera effects
+
+**Camera effect, not part of the film**, as the app says too. They change the light
+before it reaches the film. Grain, halation and the film's own sharpness come
+afterwards, so grain stays sharp on top of a soft picture. Neither engine is
+changed: each gets a different picture to develop. One piece of code makes that
+picture for both, for the preview and for the saved file. With everything off the
+engines get the photo itself.
+
+The exposure is metered on the whole photo, before any effect. So the middle of the
+picture keeps its brightness, and corners that a real camera would leave dark are dark.
+A camera has one lens, so the pinholes and the toy lens exclude each other.
+
+### Pinhole
+
+There is no glass, so everything is equally soft, from the middle to the corners. All
+lengths are on the film, whose long edge is 35 mm here, as in spektrafilm.
+
+| | Formula |
+| --- | --- |
+| Distance from hole to film | *f* = *f*₃₅ × diagonal of the film / 43.27 mm. *f*₃₅ is the 35 mm equivalent focal length in the DNG, or 24 mm if it has none |
+| Diameter of the ideal hole | *d* = 1.9 √(*f* λ), λ = 550 nm (Rayleigh). The larger hole is twice as wide |
+| Contrast left in lines of ν per mm | *C*(ν) = 4 / (π *a*²) × ∫ √(*a*² − (*x* + *s*)²) cos(2π ν *x*) d*x*, from *x* = 0 to *a* − *s*, with *a* = *d* / 2 and *s* = λ *f* ν / 2 |
+| Light at the distance *r* from the middle | cos⁴θ = 1 / (1 + *r*² / *f*²)² |
+
+*C* covers both causes of softness at once. Seen as plain shadows, every point of the
+subject becomes a disc as wide as the hole, so a wide hole is soft. Light also bends at
+the edge of the hole (diffraction), and more so the narrower it is. The ideal hole is the
+best compromise. The formula is the overlap of two copies of the hole, shifted by
+2*s*, with the phase that light from off the centre arrives with (Fresnel's
+approximation). It is averaged over five wavelengths for each colour: 590 to 650, 510 to
+570 and 430 to 490 nm. Red is therefore a little softer than blue in a small hole.
+
+At 24 mm, a 3:2 or 4:3 photo gets a hole of 0.22 mm, about f/111, and corners
+1.7 stops darker. At 77 mm it is 0.39 mm, f/198, and
+0.2 stops. The fourth power is four separate losses: the hole looks narrower from the side (once),
+the film is further away (twice) and the light falls on it at a slant (once).
+
+What is left out: the extra exposure time a pinhole needs, and the thickness of the
+plate it is made in. What the phone's own lens did to
+the photo stays in it.
+
+### Toy lens
+
+An impression, not a measured lens. The slider is the strength *s*, from 0 to 1. ρ is 0 in
+the middle and 1 in the corners.
+
+| | At full strength |
+| --- | --- |
+| Softness | None up to ρ = 0.2, then growing to a blur of 0.5% of the diagonal in the corners |
+| Dark corners | 2.2 stops × ρ^2.4 |
+| Distortion | Barrel-shaped: the middle about 5% larger |
+| Color fringing | Green 0.3% and blue 0.6% off red in the corners |
+
+### Light leaks
+
+One to three gaps at the edges, chosen by a number that **Shuffle** changes. The number
+is saved with the look, so the saved photo and a preset have the leak that you saw. Red
+gets deepest into the film, yellow stays near the gap. The light is added before
+development, so the film responds as it does to any other light: it saturates, and
+halation spreads it. It does not come through the lens, so the exposure slider does not
+change it.
+
+The strength *s* (0 to 1) changes how bright the leak is and how far it gets:
+
+| | |
+| --- | --- |
+| Brightness at the gap | 2^(5*s*) − 1 middle greys: 2.5 stops above grey at 50%, 5 at 100% |
+| Falling off into the frame | exp(−(*t* / *D*)²), *t* in short sides of the frame |
+| Depth *D* for red | 0.045 to 0.08, by chance, plus 0.32 *s*⁴. Green gets 62% as far, blue 42% |
+| Along the edge | A spot, or most of the side; 0.8 *s*⁴ wider |
+
+Because of the fourth power a leak stays at the edges up to 50% and floods the photo at
+100%.
+
+### Square
+
+The middle of the photo, as a cut from the same film. Grain and halation therefore
+keep their size.
+
+### Tested
+
+Generated patterns, the shipped WebAssembly, and formulas written a second time in the
+test: the pinhole's softness comes from Fresnel's integral for a point of light there.
+
+| Test | Limit | Result |
+| --- | --- | --- |
+| Pinhole softness against the formula: 13, 24 and 77 mm, and the larger hole at 24 mm | 2% | 0.15% at most |
+| Width of a point of light, both holes | 2% | 0.07% at most |
+| Corner darkening against cos⁴, 81 places each at 13, 24, 24 square and 120 mm | 2% | 0.01% at most |
+| All effects off, fast engine: 26 films, preview and saved TIFF | Identical | 52 of 52 |
+| All effects off, Save with Original: 26 films | Identical | 26 of 26 |
+| Fast against Original, eleven looks with effects: colour, mean | 1 dE2000 | 0.20 to 0.41 |
+| The same, 99th percentile | 3 dE2000 | 1.38 at most |
+| The leak on screen against Save and Save with Original, six looks: colour, mean | 1 dE2000 | 0.19, 0.30 at most |
+| The same, 99th percentile; another shuffle gives 41 or more | 3 dE2000 | 0.62, 1.02 at most |
+| Light leaks at 50%, 250 shuffles in three shapes: light in the middle half of the width and height | 1/30 stop on a middle grey | 0.016 at most |
+| The same shuffles, at the edge | 1 stop or more | 2.5 or more |
+| The same shuffles at 100%, middle half on average | 1 stop or more | 1.9 or more |
+| One notch of the leak's slider, anywhere in the photo | 1/3 stop, never less light | 0.27 at most |
+| Black and white with each effect, and with toy lens, leak and square together | Neutral | Every pixel |
+| "Actual pixels" against the saved file, with effects | | 1 of 255 at most |
+
+Time and memory, in Chrome with a graphics chip imitated in software. A phone's
+times will be different; compare them only with each other. Memory is what the app
+itself holds.
+
+| | Time | Most memory |
+| --- | --- | --- |
+| Try all films, 26 films, 3 MP photo | 1.0 s a film; the page never stood still for more than 33 ms | 198 MB, as before it; the 26 pictures take 10 MB |
+| 48 MP save, no effect | 379 s | 360 MB |
+| 48 MP save, toy lens | 437 s | 407 MB |
+| 48 MP save, pinhole and leak | 374 s | 397 MB |
+| 48 MP save, toy lens, leak and square (37 MP) | 298 s | 401 MB |
+
+Each was saved once, so small differences mean nothing. The toy lens took longest,
+15% more than no effect.
+
 ## Save with Original
 
 The app's controls in the original's own settings. At their defaults nothing is sent.
@@ -281,6 +408,7 @@ The app's controls in the original's own settings. At their defaults nothing is 
 | Exposure | `camera.exposure_compensation_ev`, with `enlarger.print_exposure_compensation` off for prints | Yes |
 | Halation | `film_render.halation.halation_amount` | Yes |
 | Grain off | `film_render.grain.active` off | Yes |
+| Camera effects | The picture is changed beforehand and handed over as metered before the effects, with `camera.auto_exposure` off; for a square, `camera.film_format_mm` is that much smaller | Yes |
 | Grain strength *g* | `film_render.grain.particle_area_um2` × *g*² | No such setting: grain size stands in, and the app says so |
 
 Black and white follows the same table, with its own grain size.
@@ -289,7 +417,8 @@ Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
 areas of 12 pixels, with grain equally strong (1.00 times). Half a level
 of that is rounding: the original cuts to 8 bits, the app rounds. Six black
 and white looks, one per film, differed by 0.23 to 0.59, with grain equally strong;
-the number is higher because one grain pattern for all colours evens out less.
+the number is higher because one grain pattern for all colours evens out less. Eleven
+looks with camera effects differed by 0.20 to 0.41, two of them black and white.
 
 The app's engine is shut down while Python runs and started again afterwards.
 Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded
@@ -328,6 +457,10 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     python tests/make_dngs.py DNG && node tests/dng.test.mjs DNG
     node tests/page.test.mjs SHOTS DNG/proraw_jxl.dng        # speed test page
     node tests/app.test.mjs SHOTS DNG/portrait.dng           # the app
+    node tests/camera.test.mjs                               # camera effects against their formulas
+    python tests/files.py SHOTS/camera                       # the files saved with them
+    python tests/make_scene.py scene.dng 8064 6048           # a generated landscape
+    node tests/large.mjs 48MP.dng none toy pinhole+leak      # time and memory of a large save
     python tests/files.py SHOTS exif                         # the files it saved
     node tests/with-original.test.mjs match OUT4 DNG/proraw_ljpeg_p6.dng && python tests/match.py OUT4
     node tests/with-original.test.mjs flow SHOTS DNG/portrait.dng    # also: large SHOTS 48MP.dng
@@ -342,6 +475,7 @@ HTTPS is required because Safari turns WebGPU off on plain http.
     node tests/black_white.mjs OUT6 && python tests/black_white.py report OUT6 films=kodak_t_max_100,kodak_double_x_5222,agfa_apx_400,fujifilm_neopan_100_acros_ii
     # is the output still that of an earlier version, byte for byte?
     node tests/unchanged.mjs OLD_CHECKOUT DNG/portrait.dng && python tests/unchanged.py OLD_CHECKOUT
+    node tests/unchanged-app.mjs OLD_CHECKOUT small.dng fast # and through the app, effects off; also: original
 
 ## Known differences from the Python reference
 

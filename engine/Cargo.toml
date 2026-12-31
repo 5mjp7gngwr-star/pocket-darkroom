@@ -2,7 +2,7 @@
 # github.com/turbasvin/spektrafilm-rs; see vendor/spektrafilm-rs/PATCHES.md.
 [workspace]
 resolver = "2"
-members = ["wasm", "dng", "vendor/spektrafilm-rs/crates/*"]
+members = ["wasm", "dng", "camera", "vendor/spektrafilm-rs/crates/*"]
 
 [workspace.package]
 version = "0.1.2"

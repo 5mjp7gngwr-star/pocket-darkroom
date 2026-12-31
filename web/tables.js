@@ -19,6 +19,9 @@ export function prepare(film) {
   return Promise.all([catalogue(), films.get(film), shared]);
 }
 
+/** Give back the memory of a film that was only tried. */
+export const forget = (film) => films.delete(film);
+
 /** Same [calibration, tables] pair as the engine's own `calibrate()`. */
 export async function tablesFor(film, paper) {
   const [ix, own, all] = await prepare(film);

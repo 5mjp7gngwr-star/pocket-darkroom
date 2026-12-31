@@ -34,6 +34,8 @@ for (const [name, tol] of Object.entries(truth)) {
   check(max <= tol && same && W === 1200 && H === 900,
     `${name}: ${i.kind}, ${i.compression}, max error ${max.toExponential(1)}, mean ${(sum / ref.length).toExponential(1)}, regions ${same ? 'match' : 'DIFFER'}, ${ms.toFixed(0)} ms`);
 }
+const says = (n) => JSON.parse(open(fs.readFileSync(`${dir}/${n}.dng`)).info).focal35;
+check(says('portrait') === 77 && says('proraw_ljpeg_p6') === null, `field of view: ${says('portrait')} mm equivalent where the photo says so, nothing where it doesn’t`);
 const fails = (b, re) => { try { open(b); return false; } catch (e) { return re.test(e.message); } };
 check(fails(Buffer.from([255, 216, 255, 224, ...Array(20).fill(0)]), /JPEG/), 'JPEG is rejected with an explanation');
 check(fails(Buffer.from('\0\0\0\x20ftypheic____________'), /HEIC/), 'HEIC is rejected with an explanation');

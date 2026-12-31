@@ -9,7 +9,6 @@ import json, struct, sys
 from pathlib import Path
 import imagecodecs, numpy as np
 
-out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
 W, H = 1200, 900
 CM = np.array([[.95, -.35, -.10], [-.45, 1.30, .15], [-.08, .20, .55]])  # XYZ -> camera
 NEUTRAL = np.array([.5, 1., .6])
@@ -49,7 +48,7 @@ def ljpeg(t, nc, pred=1, restart=False):
             + seg(0xFFDA, bytes([nc]) + b"".join(bytes([i, 0]) for i in range(nc)) + bytes([pred, 0, 0])) + data + b"\xff\xd9")
 
 
-def write(path, raw, comp, tile, bps, black, white, encode, cfa=None, extra=(), orientation=1):
+def write(path, raw, comp, tile, bps, black, white, encode, cfa=None, extra=(), orientation=1, focal35=None):
     """IFD0 with a tiny preview, raw image in a SubIFD, like Apple's files."""
     h, w = raw.shape[:2]; spp = 1 if raw.ndim == 2 else 3
     blobs = []
@@ -83,7 +82,8 @@ def write(path, raw, comp, tile, bps, black, white, encode, cfa=None, extra=(), 
     pv = len(f); f.extend(bytes(16 * 12 * 3))
     T = lambda s: (2, len(s) + 1, s.encode() + b"\0")
     # With a camera and a place, to see that only the time is passed on.
-    exif = ifd({33434: (5, 1, rat([.01])), 36867: T("2024:07:09 18:05:06"), 36881: T("+02:00"), 37521: T("123"), 42036: T("Secret Lens")})
+    exif = ifd({33434: (5, 1, rat([.01])), 36867: T("2024:07:09 18:05:06"), 36881: T("+02:00"), 37521: T("123"), 42036: T("Secret Lens"),
+                **({41989: S(focal35)} if focal35 else {})})
     gps = ifd({1: T("N"), 2: (5, 3, rat([48, 51, 29]))})
     root = ifd({34665: L(exif), 34853: L(gps), 254: L(1), 256: L(16), 257: L(12), 258: S(8, 8, 8), 259: S(1), 262: S(2), 273: L(pv), 274: S(orientation), 277: S(3),
                 278: L(12), 279: L(576), 330: L(sub), 50706: (1, 4, bytes([1, 6, 0, 0])), 50708: (2, 11, b"Test Phone\0"),
@@ -92,42 +92,44 @@ def write(path, raw, comp, tile, bps, black, white, encode, cfa=None, extra=(), 
     path.write_bytes(f)
 
 
-y, x = np.mgrid[0:H, 0:W]
-# Smooth scene as white-balanced camera RGB, inside 0..1.
-bal = np.stack([.45 + .4 * np.sin(x / 90 + k) * np.cos(y / 70 - k) for k in range(3)], -1) * (.2 + .8 * x[..., None] / W)
-cam = bal * NEUTRAL
-ideal = lambda b: np.clip(b @ (P @ FM).T * 2 ** .5, 0, None).astype(np.float32)
-truth = {}
+if __name__ == "__main__":
+    out = Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
+    y, x = np.mgrid[0:H, 0:W]
+    # Smooth scene as white-balanced camera RGB, inside 0..1.
+    bal = np.stack([.45 + .4 * np.sin(x / 90 + k) * np.cos(y / 70 - k) for k in range(3)], -1) * (.2 + .8 * x[..., None] / W)
+    cam = bal * NEUTRAL
+    ideal = lambda b: np.clip(b @ (P @ FM).T * 2 ** .5, 0, None).astype(np.float32)
+    truth = {}
 
 
-def save(name, tol, value, **kw):
-    write(out / f"{name}.dng", **kw); value.tofile(out / f"{name}.f32"); truth[name] = tol
+    def save(name, tol, value, **kw):
+        write(out / f"{name}.dng", **kw); value.tofile(out / f"{name}.f32"); truth[name] = tol
 
 
-q = lambda v, b, w: np.round(v * (w - b) + b).astype(np.uint16)
-rgb = q(cam, 528, 4095)
-back = ((rgb.astype(float) - 528) / (4095 - 528)) / NEUTRAL
-assert (imagecodecs.jpegsof3_decode(ljpeg(rgb[:504, :504], 3, 6)) == rgb[:504, :504]).all()  # encoder sanity, by another decoder
-for pred, restart in ((1, False), (4, False), (5, False), (6, True), (7, False)):
-    save(f"proraw_ljpeg_p{pred}", 2e-6, ideal(back), raw=rgb, comp=7, tile=504, bps=12, black=528, white=4095,
-         encode=lambda t: ljpeg(t, 3, pred, restart))
-save("proraw_jxl", 1e-3, ideal(back), raw=rgb << 4, comp=52546, tile=504, bps=16, black=528 << 4, white=4095 << 4, orientation=6,
-     encode=lambda t: imagecodecs.jpegxl_encode(t, lossless=True, bitspersample=16))
-save("proraw_jxl_lossy", 6e-2, ideal(back), raw=rgb << 4, comp=52546, tile=504, bps=16, black=528 << 4, white=4095 << 4,
-     encode=lambda t: imagecodecs.jpegxl_encode(t, distance=.5, bitspersample=16))
-bayer = q(cam, 528, 4095)
-cfa = np.where((y % 2 == 0) & (x % 2 == 0), bayer[..., 0], np.where((y % 2 == 1) & (x % 2 == 1), bayer[..., 2], bayer[..., 1])).astype(np.uint16)
-# DNG writers usually code a CFA tile as two interleaved half-width components.
-for name, enc in (("bayer_ljpeg_1", lambda t: imagecodecs.ljpeg_encode(t, bitspersample=12)), ("bayer_ljpeg_2", lambda t: ljpeg(t, 2))):
-    save(name, 1.5e-2, ideal(bal), raw=cfa, comp=7, tile=256, bps=12, black=528, white=4095, encode=enc, cfa=(0, 1, 1, 2))
+    q = lambda v, b, w: np.round(v * (w - b) + b).astype(np.uint16)
+    rgb = q(cam, 528, 4095)
+    back = ((rgb.astype(float) - 528) / (4095 - 528)) / NEUTRAL
+    assert (imagecodecs.jpegsof3_decode(ljpeg(rgb[:504, :504], 3, 6)) == rgb[:504, :504]).all()  # encoder sanity, by another decoder
+    for pred, restart in ((1, False), (4, False), (5, False), (6, True), (7, False)):
+        save(f"proraw_ljpeg_p{pred}", 2e-6, ideal(back), raw=rgb, comp=7, tile=504, bps=12, black=528, white=4095,
+             encode=lambda t: ljpeg(t, 3, pred, restart))
+    save("proraw_jxl", 1e-3, ideal(back), raw=rgb << 4, comp=52546, tile=504, bps=16, black=528 << 4, white=4095 << 4, orientation=6,
+         encode=lambda t: imagecodecs.jpegxl_encode(t, lossless=True, bitspersample=16))
+    save("proraw_jxl_lossy", 6e-2, ideal(back), raw=rgb << 4, comp=52546, tile=504, bps=16, black=528 << 4, white=4095 << 4,
+         encode=lambda t: imagecodecs.jpegxl_encode(t, distance=.5, bitspersample=16))
+    bayer = q(cam, 528, 4095)
+    cfa = np.where((y % 2 == 0) & (x % 2 == 0), bayer[..., 0], np.where((y % 2 == 1) & (x % 2 == 1), bayer[..., 2], bayer[..., 1])).astype(np.uint16)
+    # DNG writers usually code a CFA tile as two interleaved half-width components.
+    for name, enc in (("bayer_ljpeg_1", lambda t: imagecodecs.ljpeg_encode(t, bitspersample=12)), ("bayer_ljpeg_2", lambda t: ljpeg(t, 2))):
+        save(name, 1.5e-2, ideal(bal), raw=cfa, comp=7, tile=256, bps=12, black=528, white=4095, encode=enc, cfa=(0, 1, 1, 2))
 
 
-def pack12(t):
-    b = np.unpackbits(t.astype(">u2").view(np.uint8).reshape(*t.shape, 2), axis=-1)[..., 4:]
-    return np.packbits(b.reshape(t.shape[0], -1), axis=-1).tobytes()
-save("bayer_packed12", 1.5e-2, ideal(bal), raw=cfa, comp=1, tile=256, bps=12, black=528, white=4095, encode=pack12, cfa=(0, 1, 1, 2))
-# For the app: portrait, stored sideways like an iPhone does, larger than the preview.
-write(out / "portrait.dng", raw=np.pad(rgb, ((0, 612), (0, 816), (0, 0)), "reflect"), comp=7, tile=504, bps=12, black=528, white=4095,
-      orientation=6, encode=lambda t: ljpeg(t, 3, 1))
-(out / "truth.json").write_text(json.dumps(truth))
-print(list(truth))
+    def pack12(t):
+        b = np.unpackbits(t.astype(">u2").view(np.uint8).reshape(*t.shape, 2), axis=-1)[..., 4:]
+        return np.packbits(b.reshape(t.shape[0], -1), axis=-1).tobytes()
+    save("bayer_packed12", 1.5e-2, ideal(bal), raw=cfa, comp=1, tile=256, bps=12, black=528, white=4095, encode=pack12, cfa=(0, 1, 1, 2))
+    # For the app: portrait, stored sideways like an iPhone does, larger than the preview.
+    write(out / "portrait.dng", raw=np.pad(rgb, ((0, 612), (0, 816), (0, 0)), "reflect"), comp=7, tile=504, bps=12, black=528, white=4095,
+          orientation=6, focal35=77, encode=lambda t: ljpeg(t, 3, 1))
+    (out / "truth.json").write_text(json.dumps(truth))
+    print(list(truth))

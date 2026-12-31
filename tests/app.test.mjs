@@ -1,5 +1,5 @@
 // Uses the app like a person would:
-//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|bw|bw2|bw3|files]    (all by default)
+//   node app.test.mjs OUT_DIR photo.dng [looks|controls|zoom|keep|bw|bw2|bw3|browser|camera|camera2|files]    (all by default)
 // Leaves screenshots and the saved files in OUT_DIR for tests/files.py.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,7 +87,7 @@ check(before.hash !== first.hash && (await look()).hash === first.hash, 'hold to
 }
 
 if (part('looks')) {
-const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
+const names = await page.$$eval('#film [data-value]', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
 check(names.length === 26 && seen.size === 26, `${seen.size} films give ${seen.size} different pictures`);
@@ -352,6 +352,145 @@ await page.click('#info-close');
 }
 }
 
+if (part('browser')) {
+const catalogue = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../web/data/tables.json'))).films, all = Object.keys(catalogue);
+const row = () => page.$$eval('#film [data-value]', (b) => b.map((e) => e.dataset.value));
+const groups = () => page.$$eval('#films .grid', (g) => g.map((e) => [e.dataset.group, [...e.querySelectorAll('[data-value]')].map((b) => b.dataset.value)]));
+const text = (s) => page.textContent(s), star = (f) => page.click(`.card:has([data-value=${f}]) .quiet`), tried = () => page.evaluate(() => window.app.tried.length);
+const open = () => page.click('#browse'), close = () => page.click('#browser-close');
+const mean = (f) => page.$eval(`#films [data-value=${f}] canvas`, (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = [0, 0, 0]; for (let i = 0; i < d.length; i++) if (i % 4 < 3) s[i % 4] += d[i]; return [c.width, c.height, ...s.map((v) => v / d.length * 4)]; });
+check((await row()).join() === all.join(), 'without favorites the row of films is as it was');
+await open();
+const g = await groups();
+check(g.map(([n]) => n).join() === 'Color,Cinema,Slide,Black and white' && g.flatMap(([, f]) => f).sort().join() === [...all].sort().join(), `browser: ${g.map(([n, f]) => `${n} ${f.length}`).join(', ')}; every film once`);
+check(g[1][1].every((f) => catalogue[f].cine) && g[2][1].every((f) => catalogue[f].slide) && g[3][1].every((f) => catalogue[f].bw) && /not part of spektrafilm/.test(await text('#films h3:last-of-type')), 'each in its group, black and white marked as before');
+const small = await page.$$eval('#browser button', (b) => b.filter((e) => !e.hidden && (e.offsetHeight < 44 || e.offsetWidth < 44)).map((e) => e.textContent));
+check(!small.length && await page.evaluate(() => document.getElementById('browser').scrollWidth <= innerWidth), `everything can be tapped and fits ${small}`);
+await shot('20-browser');
+await star('kodak_ektar_100'); await star('ilford_hp5_plus');
+check(JSON.stringify((await groups())[0]) === '["Favorites",["kodak_ektar_100","ilford_hp5_plus"]]' && (await groups()).flatMap(([, f]) => f).length === all.length, 'starred films move to Favorites, at the top');
+check((await row()).slice(0, 2).join() === 'kodak_ektar_100,ilford_hp5_plus' && (await row()).length === all.length && await page.evaluate(() => document.getElementById('bw-title').nextElementSibling.dataset.value) === 'kodak_trix400_d76_8min', 'and to the front of the row');
+await close(); await page.reload(); await page.waitForFunction(() => window.app);
+check((await row())[0] === 'kodak_ektar_100', 'favorites survive a restart');
+await page.setInputFiles('#file', dng); await page.waitForFunction(() => window.app?.info); await settled();
+check((await look()).hash === first.hash, 'the photo looks the same as without them');
+
+// Try all films. Watch how long the page ever stands still, and what memory it takes.
+const before = await page.evaluate(() => ({ ...window.app.memory }));
+await open();
+await page.evaluate(() => { window.gap = 0; let t = performance.now(); const f = (n) => { window.gap = Math.max(window.gap, n - t); t = n; window.raf = requestAnimationFrame(f); }; requestAnimationFrame((n) => { t = n; f(n); }); });
+await page.click('#try');
+await page.waitForFunction(() => window.app.tried.length === 3, null, { polling: 5 });
+check((await page.evaluate(() => window.app.tried.join())).startsWith('kodak_ektar_100,ilford_hp5_plus'), 'favorites are developed first');
+await shot('21-trying');
+await page.click('#try'); // Stop
+const at = await tried(); await page.waitForTimeout(1500);
+check(await tried() === at && /Try the other/.test(await text('#try')), `Stop stops at once, after ${at}: “${await text('#try')}”`);
+let t = Date.now(); const had = at;
+await page.click('#try'); await page.waitForFunction((n) => window.app.tried.length === n, all.length, { timeout: 120000, polling: 20 });
+const each = (Date.now() - t) / (all.length - had);
+const [gap, after1] = await page.evaluate(() => { cancelAnimationFrame(window.raf); return [window.gap, { ...window.app.memory }]; });
+const mb = (m) => (m.gpu + m.wasm + m.js) / 1e6, pictures = await page.$$eval('#films canvas', (c) => c.reduce((n, e) => n + e.width * e.height * 4, 0)) / 1e6;
+check(gap < 250, `${each.toFixed(0)} ms a film; the page never stood still for more than ${gap.toFixed(0)} ms`);
+check(mb(after1) - mb(before) + pictures < 40, `memory: ${mb(before).toFixed(0)} MB before, ${mb(after1).toFixed(0)} MB at most while trying all films, and ${pictures.toFixed(1)} MB for the ${all.length} pictures`);
+await page.evaluate(() => { document.getElementById('films').scrollTop = 0; });
+await shot('22-tried');
+const gold = await mean('kodak_gold_200'), hp5 = await mean('ilford_hp5_plus');
+check(gold[0] < gold[1] && Math.abs(gold[2] - gold[4]) > 1 && Math.abs(hp5[2] - hp5[3]) + Math.abs(hp5[3] - hp5[4]) === 0, 'upright like the photo, black and white in grey');
+await page.click('#films [data-value=kodak_gold_200]'); await settled();
+const big = await look();
+check(await page.isHidden('#browser') && await text('#recipe') === 'Gold 200 · Portra Endura · 0 EV', `tapping one selects it: ${await text('#recipe')}`);
+const shown = await page.evaluate(() => { const i = window.app.info, [W, H] = i.orientation > 4 ? [i.height, i.width] : [i.width, i.height], c = document.getElementById('photo'), s = Math.min(c.width / W, c.height / H), w = Math.floor(W * s) - 4, h = Math.floor(H * s) - 4, d = c.getContext('2d').getImageData((c.width - w) / 2, (c.height - h) / 2, w, h).data, o = [0, 0, 0]; for (let k = 0; k < d.length; k++) if (k % 4 < 3) o[k % 4] += d[k]; return o.map((v) => v / d.length * 4); });
+check(shown.every((v, i) => Math.abs(v - gold[i + 2]) < 2.5), `and the photo looks as in its small picture: ${shown.map((v) => v.toFixed(1))} against ${gold.slice(2).map((v) => v.toFixed(1))}`);
+await page.click('#film [data-value=kodak_portra_400]'); await settled(); await page.click('#film [data-value=kodak_gold_200]'); await settled();
+check((await look()).hash === big.hash, 'the row gives the same picture');
+await open(); check(await tried() === all.length, 'the small pictures are kept while nothing changes'); await close();
+await tab('ev'); t = Date.now(); await after(() => slide(6)); const usual = Date.now() - t; await tab('film'); await open();
+check(await tried() === 0, 'other settings: they are made again');
+await page.click('#try'); await page.waitForFunction(() => window.app.tried.includes('kodak_gold_200'), null, { timeout: 60000 });
+check((await mean('kodak_gold_200'))[3] > gold[3] + 15, 'with the exposure set now');
+t = Date.now(); await close(); await tab('ev'); await after(() => slide(-3));
+t = Date.now() - t;
+check(t < usual * 1.5 + 2000 && await tried() < all.length, `closing it stops the work: the next change took ${t} ms, one without it ${usual} ms`);
+await tab('film'); await open(); await star('kodak_ektar_100'); await star('ilford_hp5_plus'); await close();
+check((await row()).join() === all.join(), 'without stars the row is as before');
+}
+
+if (part('camera') || part('camera2')) {
+const text = (s) => page.textContent(s), fx = async (n) => { await tab('camera'); return after(() => page.click(`#effects [data-effect=${n}]`)); }, film = async (f) => { await tab('film'); return after(() => page.click(`#film [data-value=${f}]`)); };
+const strength = (v) => after(() => page.evaluate((x) => { const e = document.getElementById('strength'); e.value = x; e.dispatchEvent(new Event('input')); }, v));
+const tinted = () => page.evaluate(async () => { await new Promise((k) => { requestAnimationFrame(() => requestAnimationFrame(k)); }); const c = document.getElementById('photo'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] !== d[i + 1] || d[i] !== d[i + 2]; return n; });
+const hold = async () => { const b = await page.locator('#compare').boundingBox(); await page.mouse.move(b.x + 9, b.y + 9); await page.mouse.down(); const l = await look(); await page.mouse.up(); return l; };
+const place = () => page.evaluate(() => JSON.stringify(document.getElementById('stage').getBoundingClientRect())), home = await place();
+const NAMES = ['pinhole', 'pinhole-soft', 'toy', 'leak', 'square'];
+if (part('camera')) {
+await tab('camera');
+check(await page.$$eval('#effects button', (b) => b.map((e) => e.dataset.effect + e.getAttribute('aria-pressed')).join()) === NAMES.map((n) => `${n}false`).join() && await text('#camera-label') === 'Camera effect, not part of the film' && await page.isVisible('#camera-label') && await place() === home, `the Camera tab: ${NAMES.join(', ')}, all off, labeled “${await text('#camera-label')}”`);
+await shot('23-camera');
+const bare = await hold(), seen = new Set([first.hash]);
+for (const n of NAMES) {
+  const on = await fx(n), label = await text('#recipe');
+  if (n === 'pinhole') check(/^\d\.\d\d mm hole, f\/\d+\. The photo’s view, 77 mm\.$/.test(await text('#camera-text')), `its field of view comes from the photo: ${await text('#camera-text')}`);
+  await shot(`24-${n}`);
+  const held = await hold();
+  const off = await fx(n);
+  check(!seen.has(on.hash) && off.hash === first.hash && (n === 'square' ? held.hash !== bare.hash : held.hash === bare.hash) && await place() === home, `${n}: changes the picture, hold to compare shows the photo without it, off gives exactly the picture from before (${label})`);
+  seen.add(on.hash);
+}
+check(await page.isVisible('#match'), 'all off again: it says that it matches spektrafilm');
+await fx('toy'); check(await page.isHidden('#match'), 'and does not with one on');
+const half = await look(), full = await strength(100); check(full.hash !== half.hash && (await strength(50)).hash === half.hash && full.mean < half.mean, 'toy lens: one strength slider');
+await fx('pinhole'); check(await page.$$eval('#effects [aria-pressed=true]', (b) => b.map((e) => e.dataset.effect).join()) === 'pinhole', 'a camera has one lens: the pinhole replaces the toy lens'); await fx('pinhole');
+const l1 = await fx('leak'), l2 = await after(() => page.click('#shuffle')), l3 = await strength(100);
+check(new Set([first.hash, l1.hash, l2.hash, l3.hash]).size === 4 && l3.mean > l2.mean && l2.mean > first.mean, 'light leak: Shuffle gives another one, the slider makes it stronger, it only adds light');
+await fx('leak'); check((await look()).hash === first.hash, 'off again');
+}
+if (part('camera2')) {
+// Black and white, one by one and all together.
+await film('ilford_hp5_plus');
+for (const n of NAMES) { await fx(n); check(await tinted() === 0, `black and white with ${n}: every pixel neutral grey`); if (n !== 'leak' && n !== 'square') await fx(n); }
+await fx('toy'); check(await tinted() === 0, 'toy lens, light leak and square together: every pixel neutral grey');
+await page.click('#zoom'); await page.waitForTimeout(400); await settled(); check(await tinted() === 0, 'and at actual pixels, grain included');
+await page.click('#zoom'); await page.waitForTimeout(400); await settled();
+await film('kodak_portra_400');
+// Presets with a camera, and from before there was one.
+const mine = await look(), wide = await page.evaluate(() => [window.app.info.width, window.app.info.height]);
+check(wide[0] === wide[1], `square: ${wide.join(' x ')}`);
+await tab('presets'); await page.click('#presets button:first-child');
+check(/toy lens 50%, light leak 50%, square/i.test(await text('#naming-text')), `preset: ${await text('#naming-text')}`);
+await page.fill('#name', 'Party'); await page.click('#naming-form [value=save]');
+await page.evaluate(() => { const k = 'pocket-darkroom-presets', p = JSON.parse(localStorage.getItem(k)); p.push({ name: 'Old', look: { film: 'kodak_portra_400', paper: 'kodak_portra_endura', ev: 0, grain: 1, halation: 1 } }); localStorage.setItem(k, JSON.stringify(p)); });
+await page.reload(); await page.waitForFunction(() => window.app?.presets.length === 2);
+await page.setInputFiles('#file', dng); await page.waitForFunction(() => window.app?.info); await settled();
+await tab('presets');
+check((await after(() => page.click('#presets button:nth-child(2)'))).hash === mine.hash, 'the preset brings back exactly the same picture, the same leak included');
+await shot('25-preset');
+check((await after(() => page.click('#presets button:nth-child(3)'))).hash === first.hash, 'a preset from before the camera effects loads, with all of them off');
+// Zoomed in: the picture stays where it is, and is what will be saved.
+await page.click('#zoom'); await page.waitForTimeout(300); await drag(cx, cy, -60, 50); await settled();
+const pt = await under(cx, cy), sharp = await look();
+await fx('toy'); const p2 = await under(cx, cy);
+await fx('square'); const p3 = await under(cx, cy), q = await page.evaluate(() => { const [w, h] = window.app.info.full, m = Math.min(w, h), o = [(w - m) / 2, (h - m) / 2]; return window.app.info.orientation > 4 ? o.reverse() : o; });
+check(Math.hypot(p2[0] - pt[0], p2[1] - pt[1]) < .01 && Math.hypot(p3[0] + q[0] - pt[0], p3[1] + q[1] - pt[1]) < 1.01, 'at actual pixels the photo stays put when an effect or the crop is switched');
+await fx('leak');
+fs.mkdirSync(path.join(out, 'camera'), { recursive: true });
+const crop = await page.evaluate(() => { const c = document.getElementById('photo'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; return { matrix: window.app.view.matrix, w: c.width, h: c.height, data: Array.from(d.filter((_, i) => i % 4 < 3)) }; });
+fs.writeFileSync(path.join(out, 'camera', 'crop.json'), JSON.stringify(crop)); // tests/files.py OUT/camera compares it with the saved files
+await shot('26-actual-pixels');
+for (const format of ['jpeg', 'tiff']) {
+  await page.click('#save'); await page.click(`#${format}`);
+  const says = await text('#sheet-text');
+  await page.click('#fast'); await page.waitForSelector('#share:not([hidden])', { timeout: 200000 }); await page.click('#share'); await page.waitForFunction(() => window.shared);
+  const b = await page.evaluate(async () => { const s = window.shared, a = new Uint8Array(await s.arrayBuffer()); window.shared = null; let t = ''; for (let i = 0; i < a.length; i += 32768) t += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(t); });
+  fs.writeFileSync(path.join(out, 'camera', `saved.${format}`), Buffer.from(b, 'base64'));
+  check(says.includes(`${wide[0]} × ${wide[1]} pixels`), `${format} saved: ${says}`);
+}
+for (const n of ['leak', 'square', 'toy']) await fx(n);
+const back = await under(cx, cy);
+check(Math.hypot(back[0] - pt[0], back[1] - pt[1]) < 1.01 && (await look()).w === sharp.w, 'and is back in the same place with everything off');
+}
+}
+
 if (part('files')) {
 await page.click('#zoom');
 await page.waitForTimeout(300);
@@ -430,6 +569,13 @@ for (const f of ['kodak_t_max_100', 'kodak_double_x_5222', 'agfa_apx_400', 'fuji
   const got = await after(() => page.click(`#film [data-value=${f}]`));
   check(![c200.hash, first.hash, offlineBW.hash].includes(got.hash), `offline: ${await page.textContent('#recipe')} works too`);
 }
+await page.click('#tabs [data-tab=camera]');
+const seen = new Set([(await look()).hash]);
+for (const n of ['pinhole', 'toy', 'leak', 'square']) seen.add((await after(() => page.click(`#effects [data-effect=${n}]`))).hash);
+check(seen.size === 5, 'offline: every camera effect works');
+await page.click('#tabs [data-tab=film]'); await page.click('#browse'); await page.click('#try');
+await page.waitForFunction(() => window.app.tried.length === document.querySelectorAll('#film [data-value]').length, null, { timeout: 120000 });
+check(true, 'offline: Try all films works');
 await page.goto(`${url}web/test.html`);
 await page.waitForFunction(() => window.ready);
 check(true, 'offline: the speed test page opens');

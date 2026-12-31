@@ -143,8 +143,11 @@ pub struct Dng<S: Source> {
     pub orientation: u32,
     pub model: String,
     /// Capture time as EXIF writes it, its UTC offset and sub-seconds; empty
-    /// when unknown. Nothing else from the EXIF data is kept.
+    /// when unknown.
     pub taken: [String; 3],
+    /// Focal length as on 35 mm film, which tells the field of view. Apart from
+    /// the time nothing else from the EXIF data is kept, and this is never saved.
+    pub focal35: Option<f64>,
     pub baseline_ev: f64,
     pub kelvin: f64,
     neutral: [f64; 3],
@@ -236,6 +239,7 @@ impl<S: Source> Dng<S> {
             })
             .or_else(|| Some([date(root.text(36867)).or_else(|| date(root.text(306)))?, String::new(), String::new()]))
             .unwrap_or_default();
+        let focal35 = exif.as_ref().and_then(|e| e.f(41989)?.first().copied()).filter(|v| (5.0..=2000.0).contains(v));
         // Colour tags live in IFD0, but some writers put them in the raw IFD.
         let tag = |t: u16| root.f(t).or_else(|| raw.f(t));
 
@@ -353,6 +357,7 @@ impl<S: Source> Dng<S> {
             orientation: root.u(274).or(raw.u(274)).unwrap_or(1),
             model: { let m = root.text(50708); if m.is_empty() { root.text(272) } else { m } },
             taken,
+            focal35,
             baseline_ev: tag(50730).map_or(0.0, |v| v[0]),
             kelvin, neutral, matrix,
             cache: BTreeMap::new(), clock: 0, cache_budget: 96 << 20, cache_bytes: 0, cache_peak: 0, tiles_decoded: 0,
@@ -366,7 +371,7 @@ impl<S: Source> Dng<S> {
     pub fn info(&self) -> serde_json::Value {
         serde_json::json!({
             "model": self.model, "width": self.width, "height": self.height, "orientation": self.orientation,
-            "taken": self.taken,
+            "taken": self.taken, "focal35": self.focal35,
             "kind": if self.cfa.is_some() { "Bayer" } else { "LinearRaw" },
             "compression": match self.compression { 1 => "none", 7 => "lossless JPEG", _ => "JPEG XL" },
             "bits": self.bps, "tile": [self.tile_w, self.tile_h], "tiles": self.offsets.len(),

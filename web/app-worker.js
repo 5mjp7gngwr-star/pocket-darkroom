@@ -4,10 +4,11 @@
 // and skips the ones that were overtaken while a slider was moving.
 import { Engine } from './engine.js';
 import * as lab from './lab.js';
-import { prepare, tablesFor } from './tables.js';
+import { cameraOf } from './camera.js';
+import { forget, prepare, tablesFor } from './tables.js';
 import { Writer } from './output.js';
 
-const PREVIEW = 1440; // long edge in pixels
+const PREVIEW = 1440, TRY = 360; // long edge in pixels: of the preview, and in the film browser
 const post = (type, data = {}, transfer = []) => self.postMessage({ type, ...data }, transfer);
 
 let engine, loaded, photo = null;
@@ -29,6 +30,12 @@ async function useStocks(film, paper) {
   loaded = key;
 }
 const settings = (l) => ({ ev: photo.ev + l.ev, halationAmount: l.halation, grainAmount: l.grain, profile: false });
+/** `source`, the photo or its small copy, as the camera hands it to the film. */
+function framed(source, l) {
+  const c = cameraOf(l, photo.source.info), out = lab.throughCamera(source, photo.small, photo.source, c, l.ev);
+  // A cropped photo is a cut from the same film, not a smaller film.
+  return [out, c?.square ? { pixelUm: engine.cal.filmFormatMm * 1000 / Math.max(source.width, source.height) } : {}];
+}
 
 const toBitmap = (data, w, h) => createImageBitmap(new ImageData(data, w, h));
 
@@ -51,6 +58,7 @@ function plain(lin, w, h) {
 async function open(file) {
   photo?.source.free();
   photo = null;
+  lab.closeCamera();
   const reader = new FileReaderSync();
   const source = lab.dngSource((o, n) => new Uint8Array(reader.readAsArrayBuffer(file.slice(o, o + n))), file.size);
   try {
@@ -70,13 +78,37 @@ async function open(file) {
   post('opened', { before, width, height, info }, [before]);
 }
 
+let shown; // the film in the preview
 async function preview(l) {
+  shown = l.film;
   await useStocks(l.film, l.paper);
-  const s = photo.small, src = lab.arraySource(s.width, s.height, s.data);
+  const s = photo.small, [src, size] = framed(lab.arraySource(s.width, s.height, s.data), l);
   let image;
-  const r = await engine.render(src, { ...settings(l), core: PREVIEW }, async (t) => { image = await toBitmap(t.data, t.w, t.h); });
+  const r = await engine.render(src, { ...settings(l), ...size, core: PREVIEW }, async (t) => { image = await toBitmap(t.data, t.w, t.h); });
   used(r, s.data.byteLength);
   post('preview', { image, look: l }, [image]);
+  post('memory', { ...memory });
+}
+
+/** One film of the browser: a small picture with the same settings. */
+async function tryFilm({ id, look: l, films }) {
+  await new Promise((k) => setTimeout(k)); // let a newer wish in first
+  if (want.open || want.save || want.look || want.view || want.tries?.id !== id) return;
+  const [film, paper] = films.shift();
+  if (!films.length) want.tries = null;
+  await useStocks(film, paper);
+  const s = photo.small, key = JSON.stringify([l.ev, cameraOf(l)]);
+  if (photo.tiny?.key !== key) { // the same light for every film
+    const [src] = framed(lab.arraySource(s.width, s.height, s.data), l);
+    photo.tiny = { key, um: engine.cal.filmFormatMm * 1000 / Math.max(s.width, s.height), k: Math.ceil(Math.max(src.width, src.height) / TRY) };
+    Object.assign(photo.tiny, lab.shrink(src.region(0, 0, src.width, src.height), src.width, src.height, photo.tiny.k));
+  }
+  const t = photo.tiny;
+  let image;
+  const r = await engine.render(lab.arraySource(t.width, t.height, t.data), { ...settings(l), core: TRY, pixelUm: t.um * t.k }, async (p) => { image = await toBitmap(p.data, p.w, p.h); });
+  used(r, s.data.byteLength);
+  if (film !== shown) forget(film);
+  post('tried', { id, film, image, memory: { ...memory } }, [image]);
 }
 
 /** Highest memory use so far, as far as it can be counted. */
@@ -109,11 +141,12 @@ const fresh = (v) => { if (v.id !== viewId) throw STALE; };
 
 /** The visible part of the photo at full size, exactly as it will be saved. */
 async function detail(v) {
-  const { source } = photo, { box, look: l } = v, core = 1024;
+  const { box, look: l } = v, core = 1024;
   try {
     await useStocks(l.film, l.paper);
+    const [source, size] = framed(photo.source, l), bare = framed(photo.source, { ...l, lens: 'none', leak: 0 })[0];
     fresh(v);
-    const r = await engine.render(source, { ...settings(l), core, window: box }, async (t) => { fresh(v); await sendTile(v, t, t.data, false); });
+    const r = await engine.render(source, { ...settings(l), ...size, core, window: box }, async (t) => { fresh(v); await sendTile(v, t, t.data, false); });
     used(r, Math.min(source.width, r.core + 2 * r.margin) * Math.min(source.height, r.core + 2 * r.margin) * 12 + r.core ** 2 * 4);
     post('sharp', { id: v.id, before: false });
     if (v.before) {
@@ -121,7 +154,7 @@ async function detail(v) {
         await new Promise((k) => setTimeout(k)); // let a newer view in
         fresh(v);
         const w = Math.min(core, box.x + box.w - x), h = Math.min(core, box.y + box.h - y);
-        await sendTile(v, { x, y, w, h }, plain(source.region(x, y, w, h), w, h), true);
+        await sendTile(v, { x, y, w, h }, plain(bare.region(x, y, w, h), w, h), true);
       }
       post('sharp', { id: v.id, before: true });
     }
@@ -135,13 +168,13 @@ async function save({ id, look: l, format }) {
   if (id !== saveId) return;
   const stop = () => { if (id !== saveId) throw new Error('cancelled'); };
   await useStocks(l.film, l.paper);
-  const { source } = photo, { width: W, height: H } = source, core = 1024;
+  const [source, size] = framed(photo.source, l), { width: W, height: H } = source, core = 1024;
   const out = new Writer(format, W, H, core, source.info);
   const total = Math.ceil(W / core) * Math.ceil(H / core);
   let done = 0;
   try {
     post('progress', { text: 'Developing full size', value: 0 });
-    const r = await engine.render(source, { ...settings(l), core }, async (t) => {
+    const r = await engine.render(source, { ...settings(l), ...size, core }, async (t) => {
       stop();
       out.add(t);
       post('progress', { text: 'Developing full size', value: ++done / total });
@@ -168,6 +201,7 @@ async function pump() {
       else if (want.save) { const s = want.save; want.save = null; if (photo) await save(s); }
       else if (want.look && photo) { const l = want.look; want.look = null; await preview(l); }
       else if (want.view && photo) { const v = want.view; want.view = null; await detail(v); }
+      else if (want.tries && photo) await tryFilm(want.tries);
       else break;
     }
   } catch (e) {
@@ -180,6 +214,7 @@ async function pump() {
 self.onmessage = ({ data: d }) => {
   if (d.type === 'open') { saveId++; viewId = -1; want.open = d.file; }
   else if (d.type === 'look') { want.look = d.look; want.view = null; viewId = -1; }
+  else if (d.type === 'try') want.tries = d.films.length ? d : null; // the newest wish; none stops it
   else if (d.type === 'whole') { want.view = null; viewId = -1; }
   else if (d.type === 'view') { want.view = d; viewId = d.id; }
   else if (d.type === 'save') want.save = { ...d, id: ++saveId };

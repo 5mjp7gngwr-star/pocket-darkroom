@@ -43,6 +43,117 @@ export class Calibration {
 }
 if (Symbol.dispose) Calibration.prototype[Symbol.dispose] = Calibration.prototype.free;
 
+/**
+ * Camera effects: what reaches the film instead of the photo. See `../../camera`.
+ */
+export class CameraEffects {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        CameraEffectsFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_cameraeffects_free(ptr, 0);
+    }
+    /**
+     * The part of a photo of this size that `region` wants to see: x, y, width, height, or nothing.
+     * @param {number} w
+     * @param {number} h
+     * @param {number} x
+     * @param {number} y
+     * @param {number} rw
+     * @param {number} rh
+     * @returns {Uint32Array}
+     */
+    needs(w, h, x, y, rw, rh) {
+        const ret = wasm.cameraeffects_needs(this.__wbg_ptr, w, h, x, y, rw, rh);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    constructor() {
+        const ret = wasm.cameraeffects_new();
+        this.__wbg_ptr = ret;
+        CameraEffectsFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} small_w
+     * @param {number} small_h
+     * @param {Float32Array | number[]} small
+     * @param {number} w
+     * @param {number} h
+     */
+    prepare(small_w, small_h, small, w, h) {
+        const val2 = +small_w;
+        const val3 = +small_h;
+        const val4 = +w;
+        const val5 = +h;
+        const ptr0 = passArrayF32ToWasm0(small, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.cameraeffects_prepare(this.__wbg_ptr, val2, val3, ptr0, len0, val4, val5);
+    }
+    /**
+     * @param {number} w
+     * @param {number} h
+     * @param {number} x
+     * @param {number} y
+     * @param {number} rw
+     * @param {number} rh
+     * @param {Float32Array | number[]} src
+     * @param {Uint32Array | number[]} has
+     * @returns {Float32Array}
+     */
+    region(w, h, x, y, rw, rh, src, has) {
+        const val3 = +w;
+        const val4 = +h;
+        const val5 = +x;
+        const val6 = +y;
+        const val7 = +rw;
+        const val8 = +rh;
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(src, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArray32ToWasm0(has, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.cameraeffects_region(this.__wbg_ptr, val3, val4, val5, val6, val7, val8, ptr0, len0, ptr1, len1);
+        var v9 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v9;
+    }
+    /**
+     * JSON settings and the sizes of the small copy and the photo. True if `prepare` is needed.
+     * @param {string} json
+     * @param {number} small_w
+     * @param {number} small_h
+     * @param {number} w
+     * @param {number} h
+     * @returns {boolean}
+     */
+    set(json, small_w, small_h, w, h) {
+        const val2 = +small_w;
+        const val3 = +small_h;
+        const val4 = +w;
+        const val5 = +h;
+        const ptr0 = passStringToWasm0(json, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.cameraeffects_set(this.__wbg_ptr, ptr0, len0, val2, val3, val4, val5);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return ret[0] !== 0;
+    }
+}
+if (Symbol.dispose) CameraEffects.prototype[Symbol.dispose] = CameraEffects.prototype.free;
+
 export class DngFile {
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
@@ -340,6 +451,35 @@ export function calibrate(film, print, exposure_ev) {
 }
 
 /**
+ * The middle square of a photo, or all of it: x, y, width, height.
+ * @param {number} w
+ * @param {number} h
+ * @param {boolean} square
+ * @returns {Uint32Array}
+ */
+export function camera_frame(w, h, square) {
+    const ret = wasm.camera_frame(w, h, square);
+    var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
+}
+
+/**
+ * Distance from hole to film and diameter of the hole, in mm.
+ * @param {number} w
+ * @param {number} h
+ * @param {number} focal35
+ * @param {number} size
+ * @returns {Float64Array}
+ */
+export function camera_pinhole(w, h, focal35, size) {
+    const ret = wasm.camera_pinhole(w, h, focal35, size);
+    var v1 = getArrayF64FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 8, 8);
+    return v1;
+}
+
+/**
  * Register a data file (profiles/*.json, filters/*.json, luts/...).
  * @param {string} path
  * @param {Uint8Array | number[]} bytes
@@ -456,6 +596,9 @@ function __wbg_get_imports() {
 const CalibrationFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_calibration_free(ptr, 1));
+const CameraEffectsFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_cameraeffects_free(ptr, 1));
 const DngFileFinalization = (typeof FinalizationRegistry === 'undefined')
     ? { register: () => {}, unregister: () => {} }
     : new FinalizationRegistry(ptr => wasm.__wbg_dngfile_free(ptr, 1));
@@ -535,6 +678,16 @@ function getArrayF32FromWasm0(ptr, len) {
     return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
 }
 
+function getArrayF64FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
 function getArrayU8FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
@@ -554,6 +707,14 @@ function getFloat32ArrayMemory0() {
         cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
     }
     return cachedFloat32ArrayMemory0;
+}
+
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
 }
 
 function getStringFromWasm0(ptr, len) {
@@ -577,6 +738,14 @@ function getStringFromWasm0(ptr, len) {
     return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
 }
 
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
+}
+
 let cachedUint8ArrayMemory0 = null;
 function getUint8ArrayMemory0() {
     if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
@@ -597,6 +766,13 @@ function handleError(f, args) {
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArray8ToWasm0(arg, malloc) {
@@ -702,6 +878,8 @@ function __wbg_finalize_init(instance, module) {
     wasmModule = module;
     cachedDataViewMemory0 = null;
     cachedFloat32ArrayMemory0 = null;
+    cachedFloat64ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
     cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;

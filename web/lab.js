@@ -63,6 +63,45 @@ export function arraySource(width, height, data) {
   };
 }
 
+let effects, seen; // keeps the soft picture it made, so that a preview, its tiles and the saved file share it
+/**
+ * What the camera `c` (see camera.js) lets through to the film, in place of `source`.
+ * `small` is the photo's overview, `full` the photo itself; `source` may be either of
+ * them, or another size of it. `ev`: the exposure set by hand. Metering has already
+ * been done, on the photo without the camera.
+ */
+export function throughCamera(source, small, full, c, ev = 0) {
+  if (!c) return source;
+  const { width: W, height: H } = source, [fx, fy, width, height] = wasm.camera_frame(W, H, c.square);
+  const out = { ...source, width, height, region: (x, y, w, h) => source.region(fx + x, fy + y, w, h) };
+  if (c.lens === 'none' && !c.leak) return out;
+  // Leaked light does not pass the lens, so the exposure setting must not change it.
+  const set = JSON.stringify({ ...c, grey: 0.184 / 2 ** (small.ev + ev) }), size = [small.width, small.height, full.width, full.height];
+  const ready = () => {
+    if (seen !== small) { closeCamera(); effects = new wasm.CameraEffects(); seen = small; } // another photo
+    if (effects.set(set, ...size)) effects.prepare(small.width, small.height, small.data, full.width, full.height);
+  };
+  ready();
+  out.region = (x, y, w, h) => {
+    ready();
+    const need = effects.needs(W, H, x, y, w, h);
+    return effects.region(W, H, x, y, w, h, need.length ? source.region(...need) : new Float32Array(0), need);
+  };
+  return out;
+}
+/** Forget the soft picture. */
+export function closeCamera() { effects?.free(); effects = seen = null; }
+
+/** Averages of `k` by `k` pixels. */
+export function shrink(d, w, h, k) {
+  const W = Math.max(1, Math.floor(w / k)), H = Math.max(1, Math.floor(h / k)), o = new Float32Array(W * H * 3);
+  for (let y = 0; y < H * k; y++) for (let x = 0; x < W * k; x++) {
+    const i = (y * w + x) * 3, j = (Math.floor(y / k) * W + Math.floor(x / k)) * 3;
+    for (let c = 0; c < 3; c++) o[j + c] += d[i + c] / (k * k);
+  }
+  return { width: W, height: H, data: o };
+}
+
 /** Procedural scene for speed and memory tests without a file. */
 export function syntheticSource(width, height) {
   return {
