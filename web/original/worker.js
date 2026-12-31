@@ -43,7 +43,7 @@ sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk("${LIB}") for f 
   post('started', { times, heap: heap(), replaced });
 }
 
-function photoReader(file, pixels) {
+function photoReader(file, pixels, more) {
   const w = new Worker(new URL('./decode-worker.js', import.meta.url), { type: 'module' });
   let settle;
   const ask = (m) => new Promise((ok, no) => { settle = [ok, no]; w.postMessage(m); });
@@ -53,7 +53,7 @@ function photoReader(file, pixels) {
     else settle[0](data);
   };
   w.onerror = (e) => settle?.[1](new Error(e.message || 'the photo reader stopped'));
-  return { open: () => ask({ open: { file, pixels } }), strip: async (y, n) => (await ask({ y, n })).strip, close: () => w.terminate() };
+  return { open: () => ask({ open: { file, pixels, ...more } }), strip: async (y, n) => (await ask({ y, n })).strip, close: () => w.terminate() };
 }
 
 /** The preview comes from the finished file, as plain bytes. No canvas is used
@@ -81,9 +81,9 @@ function watcher(alive) {
   };
 }
 
-async function develop({ file, pixels, film, paper, changes, format, alive }) {
+async function develop({ file, pixels, film, paper, changes, format, alive, camera, ev }) {
   const pulse = watcher(alive);
-  const t0 = performance.now(), before = heap(), reader = photoReader(file, pixels);
+  const t0 = performance.now(), before = heap(), reader = photoReader(file, pixels, { camera, ev });
   let photo, source;
   try {
     post('status', { text: 'Reading the photo…', stage: 'Reading the photo', part: 0 });

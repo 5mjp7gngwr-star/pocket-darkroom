@@ -13,10 +13,15 @@ const GRAIN_AREA = 0.2; // spektrafilm's own film_render.grain.particle_area_um2
  * The app's look in spektrafilm's own settings; tests/match.mjs checks that the
  * results agree. A control at its default changes nothing.
  * `bwArea`: the grain size of a black and white film in the fast engine.
+ * `camera`: the camera effects (camera.js) and `crop`, the part of the film's long edge that is left.
  * `notes` tells the user where there is no exact equivalent.
  */
-export function originalSettings(look, slide, bwArea) {
+export function originalSettings(look, slide, bwArea, camera, crop = 1) {
   const changes = {}, notes = [];
+  if (camera) {
+    changes['camera.auto_exposure'] = false; // metered before the effects; the picture comes at that exposure
+    if (crop !== 1) changes['camera.film_format_mm'] = 35 * crop; // a cut from the same film, not a smaller film
+  }
   if (look.ev) {
     changes['camera.exposure_compensation_ev'] = look.ev;
     // Otherwise the enlarger makes up for it and the print stays as bright as before.
@@ -32,6 +37,7 @@ export function originalSettings(look, slide, bwArea) {
     notes.push(`Grain ${percent}% has no exact equivalent: the original has no grain strength setting. It will use its grain size instead, ${Number(area.toPrecision(3))} instead of ${Number(usual.toPrecision(3))} square micrometres, which gives grain about as strong as in the preview.`);
   }
   if (look.grain) notes.push('Original’s grain is the same every time you save, but it won’t match the preview speck for speck.');
+  if (camera && (camera.lens !== 'none' || camera.leak)) notes.push('Camera effects are not part of spektrafilm. They change the picture before its unmodified program gets it, exactly as in the preview.');
   if (bwArea) notes.push('Black and white is not part of spektrafilm. Its unmodified program develops this film with this app’s own data.');
   if (!slide) notes.push('Paper glare is random, so it differs a little each time.');
   return { changes, notes };
@@ -152,7 +158,7 @@ export function duration(s) {
  * `done`; rejects with an Error. `watch(clock)` is called about twice a second.
  * `stop()` ends it; it resolves once all memory is given back.
  */
-export function run({ file, pixels, look, slide, changes, format }, clock, watch) {
+export function run({ file, pixels, look, slide, changes, format, camera }, clock, watch) {
   // Outside original/, so that the app's own offline worker serves it.
   const worker = new Worker(new URL('./original-worker.js', import.meta.url), { type: 'module' });
   const hold = leash(worker);
@@ -182,7 +188,7 @@ export function run({ file, pixels, look, slide, changes, format }, clock, watch
     end = [ok, no];
     worker.onerror = (e) => { broken = true; no(new Error(e.message || 'Original could not be loaded. Check the connection and try again.')); };
     worker.onmessage = ({ data }) => {
-      if (data.type === 'started') worker.postMessage({ type: 'develop', file, pixels, film: look.film, paper: look.paper, changes, format, alive: hold.alive });
+      if (data.type === 'started') worker.postMessage({ type: 'develop', file, pixels, film: look.film, paper: look.paper, changes, format, camera, ev: look.ev, alive: hold.alive });
       else if (data.type === 'status' && data.stage) { clock.stage(data.stage, data.part); watch(clock); }
       else if (data.type === 'done') { clock.keep(); ok(data); }
       else if (data.type === 'error') no(Object.assign(new Error(data.message), { detail: data.detail, memory: /^Not enough memory/.test(data.message) }));

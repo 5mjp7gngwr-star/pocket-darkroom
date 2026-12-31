@@ -9,6 +9,7 @@ mod jpeg;
 use std::path::Path;
 use std::sync::Mutex;
 
+use pd_camera::{Camera, Image, Lens, Settings};
 use pd_dng::{Dng, Source};
 use serde_json::{Map, Value, json};
 use spektrafilm_core::{params::RuntimeParams, pipeline::Pipeline, profile, stages::filming};
@@ -428,6 +429,54 @@ impl Overview {
     pub fn data(&self) -> Vec<f32> {
         self.data.clone()
     }
+}
+
+/// Camera effects: what reaches the film instead of the photo. See `../../camera`.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct CameraEffects(Camera);
+
+#[wasm_bindgen]
+impl CameraEffects {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> CameraEffects {
+        CameraEffects::default()
+    }
+    /// JSON settings and the sizes of the small copy and the photo. True if `prepare` is needed.
+    pub fn set(&mut self, json: &str, small_w: usize, small_h: usize, w: usize, h: usize) -> Result<bool, JsError> {
+        let v: Value = serde_json::from_str(json).map_err(js_err)?;
+        let num = |k: &str| v[k].as_f64().ok_or_else(|| js_err(format!("camera setting {k} is missing")));
+        let lens = match v["lens"].as_str() {
+            Some("pinhole") => Lens::Pinhole { focal35: num("focal35")?, size: num("hole")? },
+            Some("toy") if num("toy")? > 0.0 => Lens::Toy(num("toy")?),
+            _ => Lens::None,
+        };
+        let s = Settings { lens, square: v["square"] == true, leak: num("leak")?, seed: num("seed")? as u32, grey: num("grey")? };
+        Ok(self.0.set(s, (small_w, small_h), (w, h)))
+    }
+    pub fn prepare(&mut self, small_w: usize, small_h: usize, small: Vec<f32>, w: usize, h: usize) {
+        self.0.prepare(Image { w: small_w, h: small_h, d: small }, (w, h));
+    }
+    /// The part of a photo of this size that `region` wants to see: x, y, width, height, or nothing.
+    pub fn needs(&self, w: usize, h: usize, x: usize, y: usize, rw: usize, rh: usize) -> Vec<u32> {
+        self.0.needs(w, h, [x, y, rw, rh]).map(|r| r.map(|v| v as u32).to_vec()).unwrap_or_default()
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn region(&self, w: usize, h: usize, x: usize, y: usize, rw: usize, rh: usize, src: Vec<f32>, has: Vec<u32>) -> Vec<f32> {
+        let has = if has.len() == 4 { [0, 1, 2, 3].map(|i| has[i] as usize) } else { [0; 4] };
+        self.0.region(w, h, [x, y, rw, rh], src, has)
+    }
+}
+/// The middle square of a photo, or all of it: x, y, width, height.
+#[wasm_bindgen]
+pub fn camera_frame(w: usize, h: usize, square: bool) -> Vec<u32> {
+    pd_camera::frame(w, h, square).map(|v| v as u32).to_vec()
+}
+/// Distance from hole to film and diameter of the hole, in mm.
+#[wasm_bindgen]
+pub fn camera_pinhole(w: usize, h: usize, focal35: f64, size: f64) -> Vec<f64> {
+    let (f, d) = pd_camera::pinhole(w, h, focal35, size);
+    vec![f, d]
 }
 
 /// Full-size JPEG, written while the tiles arrive. See `jpeg.rs`.

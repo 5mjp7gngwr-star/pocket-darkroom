@@ -1,9 +1,10 @@
 import { catalogue } from './tables.js';
 import { privateTab } from './private.js';
 import * as original from './with-original.js';
+import { CAMERA, VIEW, cameraOf, pinhole, withCamera } from './camera.js';
 const $ = (id) => document.getElementById(id);
 
-const DEFAULT = { film: 'kodak_portra_400', paper: 'kodak_portra_endura', ev: 0, grain: 1, halation: 1 };
+const DEFAULT = { film: 'kodak_portra_400', paper: 'kodak_portra_endura', ev: 0, grain: 1, halation: 1, ...CAMERA };
 const percent = (v) => `${Math.round(v * 100)}%`;
 const third = (n) => {
   const a = Math.abs(n), s = [Math.floor(a / 3) || '', ['', '⅓', '⅔'][a % 3]].join('') || '0';
@@ -18,7 +19,7 @@ const SLIDERS = {
   halation: { name: 'Halation', min: 0, max: 500, step: 10, to: (n) => n / 100, from: (v) => Math.round(v * 100), show: (n) => (n ? `${n}%` : 'Off'),
     hint: '100% matches spektrafilm. Red glow around bright edges.', bw: 'Soft glow around bright edges.' },
 };
-const TABS = [['film', 'Film'], ['paper', 'Paper'], ...Object.entries(SLIDERS).map(([k, s]) => [k, s.name]), ['presets', 'Presets']];
+const TABS = [['film', 'Film'], ['paper', 'Paper'], ...Object.entries(SLIDERS).map(([k, s]) => [k, s.name]), ['camera', 'Camera'], ['presets', 'Presets']];
 
 let worker, file = null, info = null, look = { ...DEFAULT }, tab = 'film';
 let normal = null, holding = false, retried = false, result = null, saving = false, shown = '';
@@ -41,7 +42,8 @@ const on = {
     if (saving) { $('sheet-bar').hidden = false; $('sheet-bar').value = d.value; } else note(d.text, { bar: d.value });
   },
   opened(d) {
-    info = { ...d.info, width: d.width, height: d.height };
+    info = { ...d.info, full: [d.width, d.height] };
+    cut();
     normal?.before?.close(); normal?.image?.close();
     normal = { before: d.before };
     dropSharp(true);
@@ -60,6 +62,7 @@ const on = {
     if (!normal) { d.image.close(); return; }
     normal.image?.close();
     normal.image = d.image;
+    normal.square = d.look.square;
     shown = JSON.stringify(d.look);
     if (!coarse()) retried = false; // else only once the sharp part has worked too
     note('');
@@ -84,6 +87,7 @@ const on = {
     draw();
   },
   memory(d) { memory = d; describe(); },
+  tried(d) { tried(d); },
   saved(d) {
     marker(null);
     saving = false;
@@ -92,6 +96,7 @@ const on = {
   cancelled() { marker(null); },
   error(d) {
     marker(null);
+    stopTrying();
     const was = saving;
     saving = false;
     if ($('sheet').open && was) $('sheet').close();
@@ -155,6 +160,10 @@ const PREVIEW = 1440;
 const TURN = { 1: [1, 0, 0, 1], 2: [-1, 0, 0, 1], 3: [-1, 0, 0, -1], 4: [1, 0, 0, -1], 5: [0, 1, 1, 0], 6: [0, 1, -1, 0], 7: [0, -1, -1, 0], 8: [0, -1, 1, 0] };
 const turn = () => TURN[info.orientation] ?? TURN[1];
 const upright = () => ((info.orientation ?? 1) > 4 ? [info.height, info.width] : [info.width, info.height]);
+/** The middle square of the photo, or all of it: x, y, width, height of the stored picture. */
+const part = (square) => { const [w, h] = info.full, m = Math.min(w, h); return square ? [Math.floor((w - m) / 2), Math.floor((h - m) / 2), m, m] : [0, 0, w, h]; };
+/** From here on, "stored" and `info.width` mean the picture after the crop. */
+const cut = () => { [, , info.width, info.height] = part(look.square); };
 const view = { fit: true, s: 1, x: 0, y: 0 }; // s: screen pixels per photo pixel; x, y: photo point in the middle
 let screen = [1, 1], layers = [], plainLayer = null, viewId = 0, sharpenAt = 0, frame = 0, moving = 0;
 
@@ -226,13 +235,19 @@ function paint() {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#111';
   g.fillRect(0, 0, c.width, c.height);
-  const base = normal && (holding ? normal.before : normal.image ?? normal.before);
+  const base = normal && (holding ? normal.before : normal.image ?? normal.before), square = base === normal?.image && normal.square;
   if (!base || !info) return;
   g.setTransform(...matrix());
   g.imageSmoothingQuality = 'high';
   const pixels = view.s === 1 || view.s >= 2; // from 200% on, show the pixels as they are
-  g.imageSmoothingEnabled = !(pixels && base.width === info.width);
-  g.drawImage(base, 0, 0, info.width, info.height);
+  const now = part(look.square), [x, y, w, h] = part(square); // what is wanted, and what the picture shows
+  g.imageSmoothingEnabled = !(pixels && base.width === w);
+  if (w !== info.width || h !== info.height) {
+    g.save();
+    g.beginPath(); g.rect(0, 0, info.width, info.height); g.clip();
+    g.drawImage(base, x - now[0], y - now[1], w, h);
+    g.restore();
+  } else g.drawImage(base, 0, 0, info.width, info.height);
   g.imageSmoothingEnabled = !pixels;
   for (const l of holding ? [plainLayer] : layers) if (l) g.drawImage(l.canvas, l.box.x, l.box.y, l.box.w, l.box.h);
 }
@@ -379,20 +394,15 @@ const OWN = {
   agfa_apx_400: { label: 'developer assumed', grain: '100% is Agfa’s published RMS 14. Use Actual pixels to judge it.' },
   fujifilm_neopan_100_acros_ii: { label: 'sharpness estimated', grain: '100% is Fujifilm’s published RMS 7. Use Actual pixels to judge it.' },
 };
-strip('film', stocks.films, (f, k) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}${OWN[k]?.label ? ` · ${OWN[k].label}` : ''}`);
+const about = (f, k) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}${OWN[k]?.label ? ` · ${OWN[k].label}` : ''}`;
+strip('film', stocks.films, about);
 strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}${p.bw ? ' grade 2' : ''}`);
-{ // Black and white is a group of its own, at the end.
-  const first = [...$('film').children].find((b) => stocks.films[b.dataset.value].bw), title = document.createElement('p');
-  title.id = 'bw-title';
-  title.textContent = 'Black and white (not part of spektrafilm)';
-  first?.before(title);
-}
 $('tabs').replaceChildren(...TABS.map(([k, name]) => {
   const b = document.createElement('button');
   b.textContent = name;
   b.dataset.tab = k;
   b.setAttribute('role', 'tab');
-  b.onclick = () => { tab = k; refresh(); $(k)?.querySelector('[aria-checked=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); };
+  b.onclick = () => { tab = k; refresh(); if (k !== 'camera') $(k)?.querySelector('[aria-checked=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); };
   return b;
 }));
 
@@ -402,11 +412,11 @@ $('hint').replaceChildren(...Object.entries(SLIDERS).map(([k, s]) => { const h =
   ...Object.entries(SLIDERS).filter(([, s]) => s.bw).map(([k, s]) => { const h = document.createElement('span'); h.dataset.tab = `${k} bw`; h.textContent = s.bw; return h; }),
   ...Object.entries(OWN).map(([k, o]) => { const h = document.createElement('span'); h.dataset.tab = `grain ${k}`; h.textContent = o.grain; return h; }));
 
-const matches = () => !isBW() && ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
+const matches = () => !isBW() && look.lens === 'none' && !look.leak && ['ev', 'grain', 'halation'].every((k) => look[k] === DEFAULT[k]);
 function refresh() {
   for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === tab);
-  for (const id of ['film', 'paper', 'presets']) $(id).classList.toggle('off', tab !== id || (id === 'paper' && isSlide()));
-  for (const id of ['film', 'paper']) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-checked', b.dataset.value === look[id]);
+  for (const id of ['film', 'paper', 'camera', 'presets']) $(id).classList.toggle('off', tab !== id || (id === 'paper' && isSlide()));
+  for (const id of ['film', 'paper']) for (const b of $(id).querySelectorAll('[data-value]')) b.setAttribute('aria-checked', b.dataset.value === look[id]);
   // The paper made for this film comes first, the rest keep their order.
   const order = Object.keys(stocks.papers), best = stocks.films[look.film].paper;
   if (best) order.unshift(...order.splice(order.indexOf(best), 1));
@@ -430,6 +440,7 @@ function refresh() {
     for (const h of $('hint').children) h.classList.toggle('off', h !== hint);
     $('reset').style.visibility = look[tab] === DEFAULT[tab] ? 'hidden' : '';
   }
+  drawCamera();
   $('match').hidden = !info || !matches();
   $('recipe').textContent = `${stockNames(look, ' · ')} · ${third(Math.round(look.ev * 3))}`;
   drawPresets();
@@ -440,8 +451,17 @@ function change(c) {
   Object.assign(look, c);
   if (!fits(look.paper, look.film)) look.paper = isBW() ? stocks.films[look.film].paper : colourPaper;
   viewId++; // whatever is still arriving belongs to the old settings
+  if (info && !same(part(look.square).slice(2), [info.width, info.height])) reframe();
   refresh();
   ask();
+}
+/** The crop was switched: the photo stays where it is on screen. */
+function reframe() {
+  const [w, h] = upright();
+  cut();
+  const [W, H] = upright();
+  dropSharp(true);
+  setView(view.fit ? 0 : view.s, view.x + (W - w) / 2, view.y + (H - h) / 2);
 }
 $('range').oninput = () => {
   const v = SLIDERS[tab].to(Number($('range').value));
@@ -449,19 +469,196 @@ $('range').oninput = () => {
 };
 $('reset').onclick = () => change({ [tab]: DEFAULT[tab] });
 
+// ---- camera effects ---------------------------------------------------------------
+//
+// What each one does to the light is in engine/camera; here are only the controls.
+// A camera has one lens, so the pinholes and the toy lens exclude each other.
+
+const EFFECTS = {
+  pinhole: { name: 'Pinhole', small: 'Ideal hole', on: (l) => l.lens === 'pinhole', set: { lens: 'pinhole' }, off: { lens: 'none' } },
+  'pinhole-soft': { name: 'Large pinhole', small: 'Twice as wide, softer', on: (l) => l.lens === 'pinhole-soft', set: { lens: 'pinhole-soft' }, off: { lens: 'none' } },
+  toy: { name: 'Toy lens', small: 'Sharp middle, soft edges', on: (l) => l.lens === 'toy', set: { lens: 'toy' }, off: { lens: 'none' }, value: 'toy' },
+  leak: { name: 'Light leak', small: 'Warm light from the edges', on: (l) => l.leak > 0, set: { leak: 0.5 }, off: { leak: 0 }, value: 'leak' },
+  square: { name: 'Square', small: 'Crop to 1:1', on: (l) => l.square, set: { square: true }, off: { square: false } },
+};
+let effect = null; // the one whose slider or words are shown
+const cameraNames = (l) => [l.lens === 'pinhole' && 'pinhole', l.lens === 'pinhole-soft' && 'large pinhole', l.lens === 'toy' && `toy lens ${percent(l.toy)}`, l.leak > 0 && `light leak ${percent(l.leak)}`, l.square && 'square'].filter(Boolean);
+$('effects').replaceChildren(...Object.entries(EFFECTS).map(([k, e]) => {
+  const b = document.createElement('button'), s = document.createElement('small');
+  b.dataset.effect = k;
+  s.textContent = e.small;
+  b.append(e.name, s);
+  b.onclick = () => {
+    // The first tap switches it on, or shows its slider; the next one switches it off.
+    const on = e.on(look), open = !on || (e.value && effect !== k);
+    effect = open ? k : null;
+    if (!on) change(e.set); else if (!open) change(e.off); else drawCamera();
+    b.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+  };
+  return b;
+}));
+function drawCamera() {
+  for (const b of $('effects').children) b.setAttribute('aria-pressed', String(EFFECTS[b.dataset.effect].on(look)));
+  $('tabs').querySelector('[data-tab=camera]').classList.toggle('used', !!cameraOf(look));
+  if (!effect || !EFFECTS[effect].on(look)) effect = Object.keys(EFFECTS).find((k) => EFFECTS[k].on(look)) ?? null;
+  const e = EFFECTS[effect], n = e?.value && Math.round(look[e.value] * 100);
+  $('strength-row').classList.toggle('off', !e?.value);
+  $('camera-text').classList.toggle('off', !!e?.value);
+  $('shuffle').hidden = effect !== 'leak';
+  if (e?.value) {
+    $('strength').value = n;
+    $('strength').setAttribute('aria-label', `${e.name} strength`);
+    $('strength').setAttribute('aria-valuetext', `${n}%`);
+    $('strength-value').textContent = `${n}%`;
+  }
+  let text = 'All off.';
+  if (effect === 'square') text = 'The middle of the photo. Grain keeps its size.';
+  else if (e && !e.value) {
+    const p = pinhole(look, info ?? { full: [4, 3] });
+    text = `${p.d.toFixed(2)} mm hole, f/${Math.round(p.stop)}. ${info?.focal35 ? `The photo’s view, ${Math.round(info.focal35)} mm.` : `View taken as ${VIEW} mm: the photo doesn’t say.`}`;
+  }
+  $('camera-text').textContent = text;
+}
+$('strength').oninput = () => {
+  const k = EFFECTS[effect]?.value, v = Number($('strength').value) / 100;
+  if (k && v !== look[k]) change({ [k]: v });
+};
+$('shuffle').onclick = () => change({ seed: 1 + Math.floor(Math.random() * 999999) });
+
+// ---- film browser -------------------------------------------------------------------
+
+const STARS = 'pocket-darkroom-favorites';
+let stars = [];
+try { stars = JSON.parse(localStorage.getItem(STARS) ?? '[]').filter((f) => stocks.films[f]); } catch { /* storage off or damaged */ }
+const GROUPS = [['Favorites', (f, k) => stars.includes(k)], ['Color', (f) => !f.cine && !f.slide && !f.bw], ['Cinema', (f) => f.cine && !f.bw], ['Slide', (f) => f.slide], ['Black and white', (f) => f.bw]];
+/** Films by group, each in the first one that it fits. */
+function grouped() {
+  const left = Object.entries(stocks.films);
+  return GROUPS.map(([name, test]) => [name, left.filter(([k, f]) => test(f, k) && (name === 'Favorites' || !stars.includes(k))).map(([k]) => k)]).filter(([, l]) => l.length);
+}
+/** The row of films below the photo: favorites first, then as always. */
+function drawRow() {
+  const at = $('film').scrollLeft, title = $('bw-title') ?? Object.assign(document.createElement('p'), { id: 'bw-title', textContent: 'Black and white (not part of spektrafilm)' });
+  const all = Object.keys(stocks.films), order = [...all.filter((k) => stars.includes(k)), ...all.filter((k) => !stars.includes(k))];
+  $('film').append(...order.map((k) => $('film').querySelector(`[data-value=${k}]`)));
+  for (const b of $('film').querySelectorAll('[data-value]')) b.classList.toggle('star', stars.includes(b.dataset.value));
+  const first = order.find((k) => stocks.films[k].bw && !stars.includes(k));
+  if (first) $('film').querySelector(`[data-value=${first}]`).before(title); else title.remove();
+  $('film').scrollLeft = at;
+}
+{
+  const b = document.createElement('button');
+  b.id = 'browse';
+  b.append('All', Object.assign(document.createElement('small'), { textContent: 'films' }));
+  b.onclick = () => { drawBrowser(); $('browser').showModal(); $('films').querySelector('[aria-checked=true]')?.scrollIntoView({ block: 'center' }); };
+  $('film').prepend(b);
+}
+drawRow();
+
+/** The paper this film would get if it were chosen now. */
+const paperFor = (film) => (fits(look.paper, film) ? look.paper : stocks.films[film].bw ? stocks.films[film].paper : colourPaper);
+const lightKey = () => JSON.stringify([look.ev, look.grain, look.halation, isBW() ? colourPaper : look.paper, cameraOf(look)]);
+const tries = { id: 0, key: '', done: new Map(), left: 0, all: 0 };
+function dropTries() {
+  stopTrying();
+  for (const c of tries.done.values()) c.width = 0; // hands the memory back at once
+  tries.done.clear();
+}
+function stopTrying() {
+  if (tries.left) worker.postMessage({ type: 'try', films: [] });
+  tries.id++;
+  tries.left = 0;
+  if ($('browser').open) drawTrying();
+}
+function drawTrying() {
+  const missing = Object.keys(stocks.films).length - tries.done.size;
+  $('try').hidden = !missing && !tries.left;
+  $('try').textContent = tries.left ? 'Stop' : tries.done.size ? `Try the other ${missing} films` : 'Try all films';
+  $('try').classList.toggle('main', !tries.left);
+  $('try-bar').hidden = !tries.left;
+  $('try-bar').value = tries.all ? 1 - tries.left / tries.all : 0;
+  $('try-text').textContent = tries.left ? `Developing your photo: ${tries.all - tries.left} of ${tries.all}` : tries.done.size ? 'Your photo with the settings you have now. Tap a film to use it.' : 'Shows your photo in every film, with the settings you have now.';
+}
+function tried({ id, film, image, memory: m }) {
+  if (id !== tries.id) { image.close(); return; }
+  memory = m;
+  const [a, b, c, d] = turn(), side = (info.orientation ?? 1) > 4, canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = side ? [image.height, image.width] : [image.width, image.height];
+  const g = canvas.getContext('2d', { alpha: false });
+  g.setTransform(a, b, c, d, canvas.width / 2, canvas.height / 2);
+  g.drawImage(image, -image.width / 2, -image.height / 2);
+  image.close();
+  tries.done.set(film, canvas);
+  tries.left--;
+  $('films').querySelector(`[data-value=${film}]`)?.prepend(canvas);
+  drawTrying();
+}
+$('try').onclick = () => {
+  if (tries.left) { stopTrying(); return; }
+  const films = grouped().flatMap(([, l]) => l).filter((k) => !tries.done.has(k)).map((k) => [k, paperFor(k)]);
+  tries.id++;
+  tries.all = tries.left = films.length;
+  worker.postMessage({ type: 'try', id: tries.id, look: { ...look }, films });
+  drawTrying();
+};
+function drawBrowser() {
+  if (tries.key !== lightKey()) { dropTries(); tries.key = lightKey(); }
+  $('films').replaceChildren(...grouped().flatMap(([name, films]) => {
+    const h = document.createElement('h3'), grid = document.createElement('div');
+    h.textContent = name;
+    if (name === 'Black and white') h.append(Object.assign(document.createElement('small'), { textContent: ' not part of spektrafilm' }));
+    grid.className = 'grid';
+    grid.dataset.group = name;
+    grid.append(...films.map((k) => {
+      const f = stocks.films[k], card = document.createElement('div'), b = document.createElement('button'), star = document.createElement('button'), on = stars.includes(k);
+      card.className = 'card';
+      b.dataset.value = k;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(k === look.film));
+      b.append(...(tries.done.has(k) ? [tries.done.get(k)] : []), Object.assign(document.createElement('span'), { textContent: short(f.name) }), Object.assign(document.createElement('small'), { textContent: name === 'Favorites' || OWN[k]?.label || /Push/.test(f.name) ? about(f, k) : maker(f.name) }));
+      b.onclick = () => {
+        $('browser').close();
+        if (k !== look.film) change({ film: k });
+        $('film').querySelector(`[data-value=${k}]`).scrollIntoView({ inline: 'center', block: 'nearest' });
+      };
+      star.className = 'quiet';
+      star.textContent = on ? '★' : '☆';
+      star.setAttribute('aria-pressed', String(on));
+      star.setAttribute('aria-label', `Favorite: ${short(f.name)}`);
+      star.onclick = () => {
+        // The film moves to another group; what the thumb is on stays where it is.
+        const top = $('films').scrollTop, was = $('films').scrollHeight;
+        stars = on ? stars.filter((s) => s !== k) : [...stars, k];
+        try { localStorage.setItem(STARS, JSON.stringify(stars)); } catch { /* storage off: until the app is closed */ }
+        drawRow();
+        drawBrowser();
+        if (name !== 'Favorites') $('films').scrollTop = top + $('films').scrollHeight - was;
+      };
+      card.append(b, star);
+      return card;
+    }));
+    return [h, grid];
+  }));
+  drawTrying();
+}
+$('browser').onclose = stopTrying; // what is done is kept until the settings or the photo change
+$('browser-close').onclick = () => $('browser').close();
+
 // ---- presets ------------------------------------------------------------------------
 
-const KEEP = 'pocket-darkroom-presets', PARTS = ['film', 'paper', 'ev', 'grain', 'halation'];
+const KEEP = 'pocket-darkroom-presets', PARTS = ['film', 'paper', 'ev', 'grain', 'halation', ...Object.keys(CAMERA)];
 let presets = [];
 try {
   // Skip anything this version does not know, rather than fail on it.
-  presets = JSON.parse(localStorage.getItem(KEEP) ?? '[]').filter((p) => p?.name && stocks.films[p.look?.film] && stocks.papers[p.look.paper] && fits(p.look.paper, p.look.film) && PARTS.slice(2).every((k) => Number.isFinite(p.look[k])));
+  presets = JSON.parse(localStorage.getItem(KEEP) ?? '[]').filter((p) => p?.name && stocks.films[p.look?.film] && stocks.papers[p.look.paper] && fits(p.look.paper, p.look.film) && ['ev', 'grain', 'halation'].every((k) => Number.isFinite(p.look[k])))
+    .map((p) => ({ ...p, look: withCamera(p.look) })); // those from before the camera effects have none
 } catch { /* storage off or damaged */ }
 function keepPresets() {
   try { localStorage.setItem(KEEP, JSON.stringify(presets)); } catch { note('The iPhone did not store the preset. Is Safari in private mode?', { bad: true }); }
   drawPresets();
 }
-const describeLook = (l) => [filmName(l.film), third(Math.round(l.ev * 3)), l.grain !== 1 && `grain ${percent(l.grain)}`, l.halation !== 1 && `halation ${percent(l.halation)}`].filter(Boolean).join(', ');
+const describeLook = (l) => [filmName(l.film), third(Math.round(l.ev * 3)), l.grain !== 1 && `grain ${percent(l.grain)}`, l.halation !== 1 && `halation ${percent(l.halation)}`, ...cameraNames(l)].filter(Boolean).join(', ');
+const sameLook = (a, b) => ['film', 'paper', 'ev', 'grain', 'halation'].every((k) => a[k] === b[k]) && same(cameraOf(a), cameraOf(b));
 function drawPresets() {
   const button = (text, cls, act) => { const b = document.createElement('button'); b.textContent = text; b.className = cls; b.onclick = act; return b; };
   const at = $('presets').scrollLeft;
@@ -469,13 +666,13 @@ function drawPresets() {
     const b = button(p.name, '', () => change({ ...p.look })), s = document.createElement('small');
     s.textContent = describeLook(p.look);
     b.append(s);
-    b.setAttribute('aria-pressed', String(PARTS.every((k) => p.look[k] === look[k])));
+    b.setAttribute('aria-pressed', String(sameLook(p.look, look)));
     return b;
   }), ...(presets.length ? [button('Edit', 'plain', editing)] : []));
   $('presets').scrollLeft = at;
 }
 function naming() {
-  $('naming-text').textContent = `${stockNames()}, ${third(Math.round(look.ev * 3))}, grain ${percent(look.grain)}, halation ${percent(look.halation)}`;
+  $('naming-text').textContent = `${stockNames()}, ${third(Math.round(look.ev * 3))}, grain ${percent(look.grain)}, halation ${percent(look.halation)}${cameraNames(look).map((n) => `, ${n}`).join('')}`;
   $('name').value = '';
   $('name').placeholder = stockNames();
   $('naming').showModal();
@@ -515,10 +712,11 @@ $('file').onchange = () => {
   file = f;
   info = null;
   retried = false;
+  dropTries();
   look = { ...look, ev: 0 };
   reopening = false;
   if (resume?.file[0] === f.name && resume.file[1] === f.size) { // pick up where a run with Original was cut off
-    look = { ...resume.look };
+    look = withCamera(resume.look);
     Object.assign(view, resume.view);
     reopening = true;
   }
@@ -543,7 +741,7 @@ $('save').onclick = () => {
   $('formats').hidden = false;
   for (const id of ['share', 'download', 'sheet-bar', 'sheet-notes', 'begin', 'details']) $(id).hidden = true;
   const size = originalSize();
-  $('original-time').textContent = `The Python program, ${original.duration(clockFor().total)}${size.smaller ? ', at 12 MP' : ''}`;
+  $('original-time').textContent = `The Python program, ${original.duration(clockFor().total)}${size.smaller ? `, at ${MP(size.pixels)}` : ''}`;
   $('close').textContent = 'Cancel';
   $('sheet').showModal();
 };
@@ -598,27 +796,32 @@ const keepCut = (v) => { try { v ? localStorage.setItem(CUT, JSON.stringify(v)) 
 const MP = (n) => `${n < 995e4 ? Number((n / 1e6).toFixed(1)) : Math.floor(n / 1e6)} MP`; // 8064 × 6048 is sold as 48
 /** The size Original works at: upright width and height. */
 function originalSize() {
-  const n = info.width * info.height, k = Math.sqrt(original.LIMIT / n);
-  return n <= original.LIMIT * 1.005 ? { smaller: false, pixels: n, text: dimensions() }
-    : { smaller: true, pixels: original.LIMIT, text: `about ${upright().map((v) => Math.round(v * k)).join(' × ')}` };
+  const n = info.width * info.height, k = Math.sqrt(original.LIMIT / (info.full[0] * info.full[1])); // the crop comes afterwards
+  return k >= 0.9975 ? { smaller: false, pixels: n, text: dimensions() }
+    : { smaller: true, pixels: n * k * k, text: `about ${upright().map((v) => Math.round(v * k)).join(' × ')}` };
 }
 const clockFor = () => new original.Clock(originalSize().pixels, look, isSlide());
 
+/** Everything about the look in Original's own terms. */
+const forOriginal = () => {
+  const camera = cameraOf(look, info);
+  return { camera, ...original.originalSettings(look, isSlide(), stocks.films[look.film].grainArea, camera, Math.max(info.width, info.height) / Math.max(...info.full)) };
+};
 $('original').onclick = async () => {
-  const size = originalSize(), { notes } = original.originalSettings(look, isSlide(), stocks.films[look.film].grainArea);
+  const size = originalSize(), { notes } = forOriginal();
   const rows = [
-    ...(size.smaller ? [`This photo has ${MP(info.width * info.height)}. Original is limited to 12 MP for now, because Python would need more memory than Safari may allow. It will be saved at 12 MP; the fast Save keeps all pixels.`] : []),
+    ...(size.smaller ? [`This photo has ${MP(info.full[0] * info.full[1])}. Original is limited to 12 MP for now, because Python would need more memory than Safari may allow. It will be saved at ${MP(size.pixels)}${look.square ? ', the square part of 12' : ''}; the fast Save keeps all pixels.`] : []),
     ...notes,
     'Stay on this page with the screen on. If you switch apps or lock the iPhone, the work pauses or is lost.',
   ];
   const set = [look.ev && `Exposure ${third(Math.round(look.ev * 3)).replace(' EV', '')}`, look.grain !== 1 && `Grain ${look.grain ? percent(look.grain) : 'off'}`,
-    look.halation !== 1 && `Halation ${look.halation ? percent(look.halation) : 'off'}`].filter(Boolean);
+    look.halation !== 1 && `Halation ${look.halation ? percent(look.halation) : 'off'}`, ...cameraNames(look).map((n) => n[0].toUpperCase() + n.slice(1))].filter(Boolean);
   rows.push(set.length ? `Your settings: ${set.join(', ')}. Everything else is at Original’s defaults.` : 'All settings are at Original’s defaults.');
   $('sheet-title').textContent = 'Save with Original';
   $('formats').hidden = true;
   $('begin').hidden = false;
   $('begin').disabled = true;
-  $('begin').textContent = size.smaller ? 'Start at 12 MP' : 'Start';
+  $('begin').textContent = size.smaller ? `Start at ${MP(size.pixels)}` : 'Start';
   const list = () => { $('sheet-notes').replaceChildren(...rows.map((t) => Object.assign(document.createElement('li'), { textContent: t }))); $('sheet-notes').hidden = false; };
   $('sheet-text').textContent = `Runs the Python program itself: ${stockNames()}, ${size.text} pixels, ${format.toUpperCase()}. Takes ${original.duration(clockFor().total)}.`;
   list();
@@ -632,7 +835,7 @@ $('original').onclick = async () => {
 };
 
 $('begin').onclick = async () => {
-  const job = { file, look: { ...look }, slide: isSlide(), format, pixels: original.LIMIT, changes: original.originalSettings(look, isSlide(), stocks.films[look.film].grainArea).changes };
+  const { camera, changes } = forOriginal(), job = { file, look: { ...look }, slide: isSlide(), format, pixels: original.LIMIT, changes, camera };
   const clock = clockFor(), size = originalSize(), stop = new AbortController();
   let freed = false, wrote = '';
   const say = (text) => { $('sheet-text').textContent = text; };
@@ -686,6 +889,7 @@ $('begin').onclick = async () => {
 async function release() {
   viewId++;
   dropSharp(true);
+  dropTries();
   const w = worker;
   await new Promise((ok) => { w.onmessage = ({ data }) => { if (data.type === 'closed') ok(); }; w.onerror = ok; w.postMessage({ type: 'close' }); setTimeout(ok, 1500); });
   w.terminate(); // messages to an ended worker are ignored
@@ -753,10 +957,10 @@ try {
   if (lost) {
     keepCut(null);
     resume = lost;
-    if (stocks.films[lost.look.film]) { look = { ...lost.look }; refresh(); }
+    if (stocks.films[lost.look.film]) { look = withCamera(lost.look); refresh(); }
     note(`Save with Original was cut off (${lost.what}, at “${lost.stage}”) because the page closed or reloaded. If you did not do that, Safari probably ran out of memory. Nothing was saved. Open the same photo again and your settings and zoom come back.`, { bad: true });
   }
 } catch { /* storage off */ }
 if ($('file').files.length) $('file').onchange(); // chosen while the app was still loading
 window.app = { get look() { return look; }, get info() { return info; }, get settled() { return settled(); }, get view() { return { ...view, screen, box: info && visible(), matrix: info && matrix() }; },
-  get memory() { return memory; }, get presets() { return presets; } }; // for the tests
+  get memory() { return memory; }, get presets() { return presets; }, get tried() { return [...tries.done.keys()]; } }; // for the tests

@@ -1,0 +1,9 @@
+[package]
+name = "pd-camera"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+description = "Camera effects: what a pinhole, a toy lens or a light leak does to the light before it reaches the film"
+
+[dependencies]
+rustfft.workspace = true
