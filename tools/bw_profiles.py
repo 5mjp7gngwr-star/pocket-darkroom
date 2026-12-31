@@ -17,13 +17,15 @@ PAPER = "ilford_mgrc_deluxe_grade2"
 # Mean area of a grain in the fast engine, in square micrometres. Set so that the
 # grain measures the published RMS the way Kodak does it; `tests/black_white.py` measures it.
 GRAIN = {"kodak_trix400_d76_8min": 0.349, "ilford_hp5_plus": 0.423,
-         "kodak_t_max_100": 0.0983, "kodak_double_x_5222": 0.3445, "agfa_apx_400": 0.272}
+         "kodak_t_max_100": 0.0983, "kodak_double_x_5222": 0.3445, "agfa_apx_400": 0.272,
+         "fujifilm_neopan_100_acros_ii": 0.0893}
 NOTES = {
     "kodak_trix400_d76_8min": "Kodak publishes RMS granularity 17 (F-4017).",
     "ilford_hp5_plus": "An estimate: Ilford publishes no granularity, so this is Tri-X's.",
     "kodak_t_max_100": "Kodak publishes RMS granularity 8 (F-4016).",
     "kodak_double_x_5222": "Kodak publishes RMS granularity 14 (H-1-5222).",
     "agfa_apx_400": "Agfa publishes RMS granularity 14.0 (APX 400 data sheet, 1995).",
+    "fujifilm_neopan_100_acros_ii": "Fujifilm publishes RMS granularity 7 (AF3-0258E).",
 }
 
 # Sharpness, fitted by FLX Film Lab (tools/bake/bw_mtf.py, commit 84b2260) to the MTF
@@ -49,6 +51,9 @@ OWN_SHARPNESS = {
     "agfa_apx_400": ("Fitted to Agfa's MTF chart (APX 400 data sheet, 1995).",
                      dict(scatter_um=2.965, scatter_tail_um=4.875, scatter_tail_weight=.5934, edge=.1133, edge_um=80.24)),
 }
+# Fujifilm publishes no MTF chart. The resolving power it gives, 60 and 200 lines/mm, is nearly
+# that of T-Max 100, 63 and 200 (F-4016).
+OWN_SHARPNESS["fujifilm_neopan_100_acros_ii"] = ("An estimate: Fujifilm publishes no MTF, so this is T-Max 100's.", OWN_SHARPNESS["kodak_t_max_100"][1])
 
 
 def slope(p):
@@ -241,13 +246,23 @@ def apx(p):
     return "nothing but the form"
 
 
-LEVEL = {"kodak_t_max_100": -2.083429, "kodak_double_x_5222": -2.714506}
+def acros(p):
+    flx(p, "Fujifilm Neopan 100 Acros II")
+    points = even(read("acros2-microfine-10min"))
+    curve(p, points, speed_point(points) - SPEED)
+    sensitivity(p, read("acros2-sensitivity"), LEVEL["fujifilm_neopan_100_acros_ii"])
+    p["data"]["development_time"] = [10.0]
+    return "film curve (Microfine, 10 minutes) and colour sensitivity read again from Fujifilm's charts"
+
+
+LEVEL = {"kodak_t_max_100": -2.083429, "kodak_double_x_5222": -2.714506, "fujifilm_neopan_100_acros_ii": -1.449297}
 
 # spektrafilm's own exposure steps; the profiles from Negs give them to ten decimals.
 GRID = json.loads((web / "data/profiles/kodak_portra_400.json").read_text())["data"]["log_exposure"]
 out, stale = {}, False
 for path, change in (("negs/kodak_trix400_d76_8min", trix), ("negs/ilford_hp5_plus", hp5), ("flx-film-lab/kodak_t_max_100", tmax),
-                     ("flx-film-lab/kodak_double_x_5222", doublex), ("flx-film-lab/agfa_apx_400", apx), (f"negs/{PAPER}", paper)):
+                     ("flx-film-lab/kodak_double_x_5222", doublex), ("flx-film-lab/agfa_apx_400", apx),
+                     ("flx-film-lab/fujifilm_neopan_100_acros_ii", acros), (f"negs/{PAPER}", paper)):
     p = json.loads((src / f"{path}.json").read_text())
     note = change(p)
     own = p["data"]["log_exposure"]

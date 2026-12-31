@@ -32,6 +32,7 @@ change is listed in `web/data/CHANGELOG.txt`.
 | `flx-film-lab/kodak_t_max_100.json` | `profiles/` | `e6779788d115ab098be79004f9c241207f3aec94fcad3bb7017df2dddc1fb192` |
 | `flx-film-lab/kodak_double_x_5222.json` | `profiles/` | `f202a9052b7510cff2407519499d2e0859beffd03a2fdcf9a79adf4bfa7f7cee` |
 | `flx-film-lab/agfa_apx_400.json` | `profiles/` | `f0ee452ea4924a4e2ab8a97dbe3db54b632a655292e494f1de911e22829e81ce` |
+| `flx-film-lab/fujifilm_neopan_100_acros_ii.json` | `profiles/` | `2d1cb4488fcc2365ca61ecbb2df8f13e66989f795c71da147c1970d1580a5d55` |
 
 HP5 Plus takes its film curve from Negs, only the one for 6.5 minutes, and its
 colour sensitivity from FLX Film Lab. The curves for 9.5 and 14 minutes are
@@ -45,10 +46,13 @@ SHA-256 `1d86b030cf7a8502e6f1414c630fa2cda30b68df53f49bccccce73c9c6562078`). Its
 columns are three ways to place the printed scale; the tests use the first.
 
 `charts` holds what `tools/bw_charts.py` read from the makers' data sheets for
-T-Max 100, Double-X 5222 and APX 400. The tests measure against these files, and the
-app uses the curves and the colour sensitivity of the two Kodak films from them.
+T-Max 100, Double-X 5222, APX 400 and Neopan 100 Acros II. The tests measure against
+these files, and the app uses the curves and the colour sensitivity of all but APX 400
+from them.
 `d0.3` and `d1.0` are the densities the colour sensitivity was measured for; the
 app uses 0.3 for the Kodak films. `doublex2003-mtf.csv` is only there to compare.
+`acros2-spectrogram.csv` is Fujifilm's colour chart as printed, a "spectrogram to daylight
+(5400K)"; `acros2-sensitivity.csv` is the same with that daylight taken out.
 
 | Data sheet | From | SHA-256 |
 | --- | --- | --- |
@@ -56,9 +60,10 @@ app uses 0.3 for the Kodak films. `doublex2003-mtf.csv` is only there to compare
 | Kodak H-1-5222, Double-X, March 2022 | <https://www.kodak.com/content/products-brochures/Film/DOUBLEX-Technical-Data-EN.pdf> | `5ac74c3084d36170b0eaaa85606df3c7a866406155fbc0c43dd5b3c7b2e0e839` |
 | Kodak H-1-5222, October 2003, a private copy | <https://juneleung.github.io/filmdoc/Kodak/BW/5222-Double-X.pdf> | `a024aaaad202b9ee13edc4f160e0a77981ada5c83c94bad6985c719897545d71` |
 | Agfa-Gevaert APX 400, August 1995, a private copy | <https://125px.com/docs/film/agfa/apx400.pdf> | `dbce281b8618e6ba96897917482cb5e17933d1c4d499e7f9f056233eb2a4143a` |
+| Fujifilm AF3-0258E, Neopan 100 Acros II, February 2020 | <https://asset.fujifilm.com/www/ca/files/2020-07/fb477bd9803b3c27ab592edcf9f3567c/AF3-0258E_PIB-NEOPAN-100-ACROSII-135-3_data-sheet.pdf> | `afb5e24db0d9b7a219b6682b640237a525b7927e8cf1b95ba2299c0be6385cdd` |
 
-Fujifilm's sheets for Neopan 100 Acros II (AF3-0258E and AF3-0259E) have no
-sharpness chart, so that film is not in the app.
+Fujifilm's sheets for Neopan 100 Acros II (AF3-0258E and AF3-0259E) have no sharpness
+chart, so that film gets the sharpness of T-Max 100 as an estimate.
 
 Not copied: the data sheets themselves, and the HP5 profile of
 [Spektrafilm for Android](https://github.com/thetechgeekko/Spektrafilm-android)

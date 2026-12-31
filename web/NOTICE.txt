@@ -50,10 +50,14 @@ What was changed is in `data/CHANGELOG.txt`; the unmodified files are in
   makers' MTF charts. The sheets: Kodak F-4016 (T-Max 100, June 2018), Kodak
   H-1-5222 (Double-X, March 2022, and October 2003 for the colour sensitivity),
   Agfa-Gevaert APX 400 (August 1995). The sheets themselves are not included.
+- Fujifilm Neopan 100 Acros II: Copyright (c) 2026 Felix Jablonka, from FLX Film
+  Lab, same commit. Changed: the curve and the colour sensitivity were replaced
+  by new readings of the charts in Fujifilm's AF3-0258E, not included either. Its
+  sharpness is that of T-Max 100, an estimate: Fujifilm publishes no MTF chart.
 
 All use the profile format and film model of spektrafilm by Andrea Volpato.
-They were read from charts published by Kodak, HARMAN technology (Ilford) and
-Agfa-Gevaert, who keep their rights in those charts and have not endorsed this app.
+They were read from charts published by Kodak, HARMAN technology (Ilford),
+Agfa-Gevaert and Fujifilm, who keep their rights in those charts and have not endorsed this app.
 The HP5 Plus curve was compared with a separate reading in Spektrafilm for
 Android by Akshay Sharma, <https://github.com/thetechgeekko/Spektrafilm-android>,
 commit `e70771c`; nothing of it is included.

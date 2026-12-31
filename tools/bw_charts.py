@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Read the makers' own charts of the black and white films, to check the app against.
 
-    python3 tools/bw_charts.py DIR      DIR holds the data sheets; needs pymupdf and numpy
+    python3 tools/bw_charts.py DIR      DIR holds the data sheets; needs pymupdf, numpy, colour-science
 
 Writes sources/black-and-white/charts/*.csv. The sheets are the makers' documents and are
 not in this repository. SHEETS says where each one is and which edition this was written for.
-Most charts are drawn in lines, so their points are exactly those the maker drew. Two are
+Most charts are drawn in lines, so their points are exactly those the maker drew. Four are
 pictures and are traced. Every axis is calibrated on the chart's own printed lines.
 (The sharpness chart of Tri-X has its own reader, kodak_mtf.py.)
 """
@@ -23,6 +23,8 @@ SHEETS = {
     # The edition of 2003 has the same charts of sensitivity and sharpness, drawn in lines.
     "doublex2003": ("5222-Double-X.pdf", "a024aaaad202b9ee13edc4f160e0a77981ada5c83c94bad6985c719897545d71",
                     "https://juneleung.github.io/filmdoc/Kodak/BW/5222-Double-X.pdf"),
+    "acros": ("acros2.pdf", "afb5e24db0d9b7a219b6682b640237a525b7927e8cf1b95ba2299c0be6385cdd",
+              "https://asset.fujifilm.com/www/ca/files/2020-07/fb477bd9803b3c27ab592edcf9f3567c/AF3-0258E_PIB-NEOPAN-100-ACROSII-135-3_data-sheet.pdf"),
     "apx": ("apx400.pdf", "dbce281b8618e6ba96897917482cb5e17933d1c4d499e7f9f056233eb2a4143a",
             "https://125px.com/docs/film/agfa/apx400.pdf"),
 }
@@ -122,7 +124,11 @@ def picture(doc, page, size):
         pix = pymupdf.Pixmap(doc, x[0])
         if (pix.width, pix.height) == size:
             pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
-            return 255 - np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., :3].mean(2)
+            ink = 255 - np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, pix.n)[..., :3].mean(2)
+            if x[1]:  # it comes with a mask of what is see-through
+                mask = pymupdf.Pixmap(doc, x[1])
+                ink = ink * (np.frombuffer(mask.samples, np.uint8).reshape(mask.height, mask.width) / 255)
+            return ink
     raise ValueError("no such picture")
 
 
@@ -234,7 +240,59 @@ def doublex():
     save("doublex-mtf", MTF, 10 ** np.interp(c, up, np.log10(fv)), 10 ** np.interp(r, flat, np.log10(rv)))
 
 
+def acros():
+    """Both charts are pictures."""
+    doc = sheet("acros")
+    steps = lambda at, v: (np.polyfit(at, v, 1), abs(np.polyval(np.polyfit(at, v, 1), at) - v).max())
+    level = lambda column, away: [s for s in strokes(column, 128) if abs(s[0] - away).min() > 4]
+
+    # The curve for 10 minutes, the third of four from above, from the right, where they are apart.
+    ink = picture(doc, 2, (913, 652))
+    up = np.array([m for m, *_ in strokes(ink[110:128].mean(0), 100)][-11:])
+    flat = np.array([m for m, *_ in strokes(ink[:, 115:178].mean(1), 100)][-7:])  # above them is the title
+    (kx, ex), (ky, ey) = steps(up, np.arange(-4, 1.1, .5)), steps(flat, np.arange(3, -.1, -.5))
+    print(f"    scales through {len(up)} and {len(flat)} lines, at most {ex:.4f} and {ey:.4f} off even ones")
+    paths = [[(804, m)] for m in (185., 247., 298., 408.)]
+    for c in range(803, 253, -1):
+        # Not where a curve touches a printed line: that would pull it aside.
+        got = {m + 105: t for m, t, _ in level(ink[105:552, c], flat - 105)} if abs(up - c).min() > 3 else {}
+        for path in paths:  # each goes on as it went, also where printed lines hide it
+            last = np.array(path[-12:])
+            guess = np.polyval(np.polyfit(last[:, 0], last[:, 1], 1), c) if len(path) > 12 else path[-1][1]
+            near = min(got, key=lambda g: abs(g - guess), default=1e9)
+            if abs(near - guess) < 4 and got[near] < 8:  # thicker: a letter
+                path.append((c, near))
+    way = paths[2][1:]
+    a, b = np.array(way[::-1]).T
+    save("acros2-microfine-10min", CURVE, np.polyval(kx, a), np.maximum.accumulate(np.polyval(ky, b)))
+
+    # Colour: down the columns, and across the rows where the line stands almost upright.
+    ink = picture(doc, 2, (808, 769))
+    up = np.array([m for m, *_ in strokes(ink[80:200].mean(0), 100) if 120 < m < 780])
+    flat = np.array([m for m, *_ in strokes(ink[:, 680:750].mean(1), 100)][1:3])  # one decade apart
+    kx, ex = steps(up, [400, 500, 600, 700])
+    print(f"    scale through {len(up)} lines, at most {ex:.3f} nm off an even one; one pixel is {kx[0]:.2f} nm or {1 / np.ptp(flat):.4f}")
+    way, last = [], 416
+    for c in range(135, 660):
+        got = [m + 285 for m, t, _ in strokes(ink[285:472, c], 128)] if abs(up - c).min() > 4 else []
+        if got and np.polyval(kx, c) < 649.3:
+            last = min(got, key=lambda g: abs(g - last))
+            way.append((c, last))
+    way.insert(0, (up[0], way[0][1]))  # it begins at the line for 400 nm, level
+    for r in range(378, 557):
+        if abs(r - flat[1]) > 4:
+            way.append((strokes(ink[r, 645:700], 128)[0][0] + 645, r))
+    a, b = np.array(way).T
+    nm, v = tidy(np.polyval(kx, a), (flat[1] - b) / np.ptp(flat))
+    save("acros2-spectrogram", SENS, nm, v)
+    # Fujifilm calls it a "spectrogram to daylight (5400K)": what the film records is its own
+    # sensitivity times that light. Without the light it is the sensitivity.
+    import colour
+    day = colour.sd_CIE_illuminant_D_series(colour.temperature.CCT_to_xy_CIE_D(5400 * 1.4388 / 1.4380))
+    save("acros2-sensitivity", SENS, nm, v - np.log10(np.interp(nm, day.wavelengths, day.values) / 100))
+
+
 if __name__ == "__main__":
-    for f in (tmax, apx, doublex):
+    for f in (tmax, apx, doublex, acros):
         print(f.__name__)
         f()

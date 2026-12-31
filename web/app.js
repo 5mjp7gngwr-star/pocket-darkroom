@@ -377,6 +377,7 @@ const OWN = {
   kodak_t_max_100: { label: 'curve estimated', grain: '100% is Kodak’s published RMS 8. Use Actual pixels to judge it.' },
   kodak_double_x_5222: { grain: '100% is Kodak’s published RMS 14. Use Actual pixels to judge it.' },
   agfa_apx_400: { label: 'developer assumed', grain: '100% is Agfa’s published RMS 14. Use Actual pixels to judge it.' },
+  fujifilm_neopan_100_acros_ii: { label: 'sharpness estimated', grain: '100% is Fujifilm’s published RMS 7. Use Actual pixels to judge it.' },
 };
 strip('film', stocks.films, (f, k) => `${maker(f.name)}${f.slide ? ' slide' : ''}${f.bw ? ' black and white' : ''}${f.cine ? ' cinema' : ''}${/Push/.test(f.name) ? ' pushed' : ''}${OWN[k]?.label ? ` · ${OWN[k].label}` : ''}`);
 strip('paper', stocks.papers, (p) => `${maker(p.name)}${p.film ? ' cinema print' : ''}${p.bw ? ' grade 2' : ''}`);

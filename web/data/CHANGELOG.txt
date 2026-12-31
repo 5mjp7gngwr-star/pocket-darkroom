@@ -60,11 +60,19 @@ profiles/kodak_double_x_5222.json
 profiles/agfa_apx_400.json
     (FLX)        Columns made one. Curve and colour sensitivity unchanged: they
                  follow Agfa's chart to 0.3% and 0.01 log units.
-These three      The published RMS granularity (8, 14 and 14) sets the grain. The
-                 sharpness was fitted for this app (tools/bw_sharpness.py) to the
-                 maker's MTF chart. How much of the density each of the three
-                 grain layers has is as in FLX. The curve model in the files is
-                 still FLX's; nothing uses it for film.
+profiles/fujifilm_neopan_100_acros_ii.json
+    (FLX)        Columns made one. The curve (Microfine, small tank, 20 C, 10
+                 minutes) read again from AF3-0258E: FLX's was up to 1.0% of the
+                 density range off the chart. The colour sensitivity read again
+                 too, now from 400 nm; it is within 0.02 log units of FLX's. As
+                 in FLX, the daylight of 5400 K is taken out of Fujifilm's
+                 "spectrogram to daylight". The sharpness is that fitted to
+                 Kodak's chart of T-Max 100, an estimate.
+These four       The published RMS granularity (8, 14, 14 and 7) sets the grain.
+                 The sharpness of the first three was fitted for this app
+                 (tools/bw_sharpness.py) to the maker's MTF chart. How much of
+                 the density each of the three grain layers has is as in FLX. The
+                 curve model in the files is still FLX's; nothing uses it for film.
 Tri-X, HP5 and Multigrade
                  Exposure steps written with full precision (they differ by less
                  than 0.0000000001). A "pocket_darkroom" entry added, with these

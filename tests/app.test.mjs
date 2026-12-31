@@ -90,7 +90,7 @@ if (part('looks')) {
 const names = await page.$$eval('#film button', (b) => b.map((e) => e.dataset.value));
 const seen = new Set([first.hash]);
 for (const n of names.slice(1)) seen.add((await after(() => page.click(`#film [data-value=${n}]`))).hash);
-check(names.length === 25 && seen.size === 25, `${seen.size} films give ${seen.size} different pictures`);
+check(names.length === 26 && seen.size === 26, `${seen.size} films give ${seen.size} different pictures`);
 await after(() => page.click('#film [data-value=fujifilm_velvia_100]'));
 await tab('paper');
 await shot('4-slide');
@@ -270,7 +270,7 @@ const tinted = () => page.evaluate(async () => {
 const text = (s) => page.textContent(s), hint = () => page.$eval('#hint > :not(.off)', (e) => e.textContent), film = (f) => page.click(`#film [data-value=${f}]`);
 const shownPapers = () => page.$$eval('#paper button:not([hidden])', (b) => b.map((e) => e.dataset.value).join());
 if (part('bw')) {
-check(await text('#bw-title') === 'Black and white (not part of spektrafilm)' && await page.$eval('#bw-title', (t) => { const b = []; for (let e = t.nextElementSibling; e; e = e.nextElementSibling) b.push(e.dataset.value); return b.join(); }) === 'kodak_trix400_d76_8min,ilford_hp5_plus,kodak_t_max_100,kodak_double_x_5222,agfa_apx_400', 'black and white has its own group, last in the row');
+check(await text('#bw-title') === 'Black and white (not part of spektrafilm)' && await page.$eval('#bw-title', (t) => { const b = []; for (let e = t.nextElementSibling; e; e = e.nextElementSibling) b.push(e.dataset.value); return b.join(); }) === 'kodak_trix400_d76_8min,ilford_hp5_plus,kodak_t_max_100,kodak_double_x_5222,agfa_apx_400,fujifilm_neopan_100_acros_ii', 'black and white has its own group, last in the row');
 await tab('paper');
 check(!(await shownPapers()).includes('mgrc') && (await shownPapers()).split(',').length === 8, 'colour film does not offer the black and white paper');
 await after(() => page.click('#paper [data-value=kodak_2383]'));
@@ -294,7 +294,8 @@ for (const [t, v] of [['grain', 200], ['grain', 0], ['halation', 500], ['halatio
 if (part('bw3')) {
 const seen = new Set([(await look()).hash]);
 for (const [f, name, label, rms] of [['kodak_t_max_100', 'T-Max 100', 'Kodak black and white · curve estimated', 'Kodak’s published RMS 8'],
-  ['kodak_double_x_5222', 'Double-X 5222', 'Kodak black and white cinema', 'Kodak’s published RMS 14'], ['agfa_apx_400', 'APX 400', 'Agfa black and white · developer assumed', 'Agfa’s published RMS 14']]) {
+  ['kodak_double_x_5222', 'Double-X 5222', 'Kodak black and white cinema', 'Kodak’s published RMS 14'], ['agfa_apx_400', 'APX 400', 'Agfa black and white · developer assumed', 'Agfa’s published RMS 14'],
+  ['fujifilm_neopan_100_acros_ii', 'Neopan 100 Acros II', 'Fujifilm black and white · sharpness estimated', 'Fujifilm’s published RMS 7']]) {
   await tab('film');
   const plain = await after(() => film(f));
   await shot(`20-${f}`);
@@ -310,7 +311,7 @@ for (const [f, name, label, rms] of [['kodak_t_max_100', 'T-Max 100', 'Kodak bla
   await page.click('#zoom'); await page.waitForTimeout(400); await settled();
 }
 await page.click('#about'); await page.locator('#bw-accuracy').scrollIntoViewIfNeeded(); await shot('22-credits-new');
-check(/T-Max 100, Kodak Double-X 5222 and Agfa APX 400 start from.*FLX Film Lab.*F-4016 and H-1-5222 and Agfa’s of 1995/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /T-Max 100 is an estimate.*Refinal, 6 minutes, is assumed/s.test(await text('#bw-accuracy')), 'About credits their sources and names what is estimated');
+check(/T-Max 100, Kodak Double-X 5222 and Agfa APX 400 start from.*FLX Film Lab.*F-4016 and H-1-5222 and Agfa’s of 1995/s.test((await text('#bw-credits')).replace(/\s+/g, ' ')) && /T-Max 100 is an estimate.*Refinal, 6 minutes, is assumed.*Neopan 100 Acros II is an estimate taken from T-Max 100, because Fujifilm publishes no chart/s.test((await text('#bw-accuracy')).replace(/\s+/g, ' ')) && /AF3-0258E/.test(await text('#bw-credits')), 'About credits their sources and names what is estimated');
 await page.click('#info-close');
 await tab('film'); await after(() => film('kodak_portra_400'));
 }
@@ -425,7 +426,7 @@ const c200 = await after(() => page.click('#film [data-value=fujifilm_c200]'));
 check(c200.hash !== first.hash, 'offline: a film that was never used before works');
 const offlineBW = await after(() => page.click('#film [data-value=ilford_hp5_plus]'));
 check(![c200.hash, first.hash].includes(offlineBW.hash) && await page.textContent('#recipe') === 'HP5 Plus · Multigrade RC Deluxe · 0 EV', 'offline: black and white works too');
-for (const f of ['kodak_t_max_100', 'kodak_double_x_5222', 'agfa_apx_400']) {
+for (const f of ['kodak_t_max_100', 'kodak_double_x_5222', 'agfa_apx_400', 'fujifilm_neopan_100_acros_ii']) {
   const got = await after(() => page.click(`#film [data-value=${f}]`));
   check(![c200.hash, first.hash, offlineBW.hash].includes(got.hash), `offline: ${await page.textContent('#recipe')} works too`);
 }
