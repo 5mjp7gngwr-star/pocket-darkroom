@@ -353,7 +353,32 @@ keep their size.
 Generated patterns, the shipped WebAssembly, and formulas written a second time in the
 test: the pinhole's softness comes from Fresnel's integral for a point of light there.
 
-@@TABLE@@
+| Test | Limit | Result |
+| --- | --- | --- |
+| Pinhole softness against the formula: 13, 24 and 77 mm, and the larger hole at 24 mm | 2% | 0.15% at most |
+| Width of a point of light, both holes | 2% | 0.07% at most |
+| Corner darkening against cos⁴, 81 places each at 13, 24, 24 square and 120 mm | 2% | 0.01% at most |
+| All effects off, fast engine: 26 films, preview and saved TIFF | Identical | 52 of 52 |
+| All effects off, Save with Original: 26 films | Identical | 26 of 26 |
+| Fast against Original, nine looks with effects: colour, mean | 1 dE2000 | 0.20 to 0.41 |
+| The same, 99th percentile | 3 dE2000 | 1.35 at most |
+| Black and white with each effect, and with toy lens, leak and square together | Neutral | Every pixel |
+| "Actual pixels" against the saved file, with effects | | 1 of 255 at most |
+
+Time and memory, in Chrome with a graphics chip imitated in software. A phone's
+times will be different; compare them only with each other. Memory is what the app
+itself holds.
+
+| | Time | Most memory |
+| --- | --- | --- |
+| Try all films, 26 films, 3 MP photo | 0.9 s a film; the page never stood still for more than 33 ms | 198 MB, as before it; the 26 pictures take 10 MB |
+| 48 MP save, no effect | 507 s | 360 MB |
+| 48 MP save, toy lens | 458 s | 407 MB |
+| 48 MP save, pinhole and leak | 480 s | 397 MB |
+| 48 MP save, toy lens, leak and square (37 MP) | 370 s | 401 MB |
+
+Each was saved once, so small differences mean nothing; the saves with effects were
+not slower than the one without.
 
 ## Save with Original
 
@@ -374,7 +399,8 @@ Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
 areas of 12 pixels, with grain equally strong (1.00 times). Half a level
 of that is rounding: the original cuts to 8 bits, the app rounds. Six black
 and white looks, one per film, differed by 0.23 to 0.59, with grain equally strong;
-the number is higher because one grain pattern for all colours evens out less.
+the number is higher because one grain pattern for all colours evens out less. Nine
+looks with camera effects differed by 0.20 to 0.41, two of them black and white.
 
 The app's engine is shut down while Python runs and started again afterwards.
 Photos over 12 megapixels are reduced to 12. The files (47 MB) are downloaded
