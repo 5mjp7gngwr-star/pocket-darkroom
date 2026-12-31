@@ -372,8 +372,10 @@ test: the pinhole's softness comes from Fresnel's integral for a point of light 
 | Corner darkening against cos⁴, 81 places each at 13, 24, 24 square and 120 mm | 2% | 0.01% at most |
 | All effects off, fast engine: 26 films, preview and saved TIFF | Identical | 52 of 52 |
 | All effects off, Save with Original: 26 films | Identical | 26 of 26 |
-| Fast against Original, nine looks with effects: colour, mean | 1 dE2000 | 0.20 to 0.41 |
-| The same, 99th percentile | 3 dE2000 | 1.35 at most |
+| Fast against Original, eleven looks with effects: colour, mean | 1 dE2000 | 0.20 to 0.41 |
+| The same, 99th percentile | 3 dE2000 | 1.38 at most |
+| The leak on screen against Save and Save with Original, six looks: colour, mean | 1 dE2000 | 0.19, 0.30 at most |
+| The same, 99th percentile; another shuffle gives 41 or more | 3 dE2000 | 0.62, 1.02 at most |
 | Light leaks at 50%, 250 shuffles in three shapes: light in the middle half of the width and height | 1/30 stop on a middle grey | 0.016 at most |
 | The same shuffles, at the edge | 1 stop or more | 2.5 or more |
 | The same shuffles at 100%, middle half on average | 1 stop or more | 1.9 or more |
@@ -387,14 +389,14 @@ itself holds.
 
 | | Time | Most memory |
 | --- | --- | --- |
-| Try all films, 26 films, 3 MP photo | 0.9 s a film; the page never stood still for more than 33 ms | 198 MB, as before it; the 26 pictures take 10 MB |
-| 48 MP save, no effect | 507 s | 360 MB |
-| 48 MP save, toy lens | 458 s | 407 MB |
-| 48 MP save, pinhole and leak | 480 s | 397 MB |
-| 48 MP save, toy lens, leak and square (37 MP) | 370 s | 401 MB |
+| Try all films, 26 films, 3 MP photo | 1.0 s a film; the page never stood still for more than 33 ms | 198 MB, as before it; the 26 pictures take 10 MB |
+| 48 MP save, no effect | 379 s | 360 MB |
+| 48 MP save, toy lens | 437 s | 407 MB |
+| 48 MP save, pinhole and leak | 374 s | 397 MB |
+| 48 MP save, toy lens, leak and square (37 MP) | 298 s | 401 MB |
 
-Each was saved once, so small differences mean nothing; the saves with effects were
-not slower than the one without.
+Each was saved once, so small differences mean nothing. The toy lens took longest,
+15% more than no effect.
 
 ## Save with Original
 
@@ -415,7 +417,7 @@ Twelve looks saved both ways differed by 0.17 to 0.41 dE2000 on average over
 areas of 12 pixels, with grain equally strong (1.00 times). Half a level
 of that is rounding: the original cuts to 8 bits, the app rounds. Six black
 and white looks, one per film, differed by 0.23 to 0.59, with grain equally strong;
-the number is higher because one grain pattern for all colours evens out less. Nine
+the number is higher because one grain pattern for all colours evens out less. Eleven
 looks with camera effects differed by 0.20 to 0.41, two of them black and white.
 
 The app's engine is shut down while Python runs and started again afterwards.
